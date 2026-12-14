@@ -59,6 +59,17 @@ def create_app(conninfo: str | None = None) -> FastAPI:
         log.info(json.dumps({"event": "request", "method": request.method, "route": name, "status": resp.status_code}))
         return resp
 
+    @app.exception_handler(psycopg.Error)
+    def database_error(request: Request, exc: psycopg.Error) -> Response:
+        """Any page that needs the database shows a plain error with 503, not a bare 500."""
+        log.warning(json.dumps({"event": "db_error", "path": request.url.path, "error": str(exc)[:200]}))
+        return templates.TemplateResponse(
+            request,
+            "error.html",
+            {"message": "The database is not reachable. Try again in a moment."},
+            status_code=503,
+        )
+
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         try:

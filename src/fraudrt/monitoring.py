@@ -118,8 +118,13 @@ def matured_metrics(
     base: dict[str, Any] = {"n": len(old), "maturity_days": maturity_days, "label_completeness": completeness}
     y = old["payment_id"].isin(labelled_ids).to_numpy(bool)
     if len(old) == 0 or not y.any():
-        return {**base, "positives": int(y.sum()), "pr_auc": float("nan"), "recall_at_budget": float("nan"),
-                "recall_at_threshold": float("nan")}
+        return {
+            **base,
+            "positives": int(y.sum()),
+            "pr_auc": float("nan"),
+            "recall_at_budget": float("nan"),
+            "recall_at_threshold": float("nan"),
+        }
     s = old["score"].to_numpy(dtype=np.float64)
     b = ev.at_budget(y, s, budget_rate)
     raised = old["alert"].to_numpy(bool)

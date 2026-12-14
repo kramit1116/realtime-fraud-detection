@@ -74,3 +74,14 @@ def test_database_down_shows_an_error_not_a_crash() -> None:
 
 def test_sim_time() -> None:
     assert sim_time(86400 * 3 + 3600 * 5 + 60 * 7) == "day 3 05:07"
+
+
+def test_alert_page_and_feedback_show_a_503_page_when_the_database_is_down() -> None:
+    """Finding 8 of review 1: no bare 500."""
+    c = TestClient(
+        create_app("postgresql://fraud:fraud@localhost:1/none?connect_timeout=1"), raise_server_exceptions=False
+    )
+    r = c.get("/alerts/1")
+    assert r.status_code == 503 and "not reachable" in r.text and "Traceback" not in r.text
+    r = c.post("/alerts/1/feedback", data={"verdict": "fraud", "note": ""}, follow_redirects=False)
+    assert r.status_code == 503 and "not reachable" in r.text

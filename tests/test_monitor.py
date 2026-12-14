@@ -87,3 +87,47 @@ def test_health_turns_ok_after_a_pass_and_stale_after_a_gap(conn: psycopg.Connec
     m.last_ok -= 3600
     assert client.get("/healthz").status_code == 503
     assert "fraud_max_psi" in client.get("/metrics").text
+
+
+def test_monitor_thread_survives_an_error_that_is_not_a_database_error(caplog) -> None:
+    """Finding 7 of review 1: log the cause with a traceback, count it, and keep looping."""
+    import threading
+
+    from prometheus_client import CollectorRegistry
+
+    from fraudrt import monitor as M
+
+    class Broken(M.Monitor):
+        calls = 0
+
+        def step(self, conn):  # type: ignore[no-untyped-def]
+            Broken.calls += 1
+            raise ValueError("bad data in the window")
+
+    class FakeConn:
+        def __enter__(self):  # type: ignore[no-untyped-def]
+            return self
+
+        def __exit__(self, *a):  # type: ignore[no-untyped-def]
+            return False
+
+    m = Broken.__new__(Broken)
+    m.g = M.Gauges(CollectorRegistry())
+    m.conninfo = None
+    stop = threading.Event()
+    real = M.db.connect
+    M.db.connect = lambda *_a, **_k: FakeConn()  # type: ignore[assignment]
+    try:
+        t = threading.Thread(target=M.loop, args=(m, 0.01, stop), daemon=True)
+        t.start()
+        for _ in range(100):
+            if Broken.calls >= 3:
+                break
+            stop.wait(0.02)
+        stop.set()
+        t.join(2)
+    finally:
+        M.db.connect = real  # type: ignore[assignment]
+    assert Broken.calls >= 3 and not t.is_alive()  # it kept looping after the error, and stopped on request
+    assert m.g.errors.labels("pass")._value.get() >= 3
+    assert any("bad data in the window" in r.getMessage() or r.exc_info for r in caplog.records)

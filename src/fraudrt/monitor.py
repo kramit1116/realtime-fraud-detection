@@ -19,7 +19,7 @@ import psycopg
 import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
-from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, CollectorRegistry, Gauge, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, CollectorRegistry, Counter, Gauge, generate_latest
 
 from fraudrt import db, logs
 from fraudrt import monitoring as mon
@@ -32,6 +32,7 @@ log = logging.getLogger("fraudrt.monitor")
 class Gauges:
     def __init__(self, registry: CollectorRegistry = REGISTRY) -> None:
         self.registry = registry
+
         def g(name: str, doc: str, *labels: str) -> Gauge:
             return Gauge(name, doc, list(labels), registry=registry)
 
@@ -45,6 +46,7 @@ class Gauges:
         self.completeness = g("fraud_label_completeness", "Expected share of final labels known")
         self.sim_time = g("fraud_monitor_sim_time_seconds", "Newest decision arrival time")
         self.last_run = g("fraud_monitor_last_run_timestamp", "Wall-clock time of the last monitor pass")
+        self.errors = Counter("fraud_monitor_errors_total", "Monitor passes that failed", ["kind"], registry=registry)
 
 
 class Monitor:
@@ -131,7 +133,11 @@ def loop(monitor: Monitor, every_s: float, stop: threading.Event) -> None:
             with db.connect(monitor.conninfo) as conn:
                 monitor.step(conn)
         except psycopg.Error as e:
+            monitor.g.errors.labels("database").inc()
             log.warning(json.dumps({"event": "monitor_db_error", "error": str(e)}))
+        except Exception:  # a bug or bad data in one pass must not end the thread: log it, count it, go on
+            monitor.g.errors.labels("pass").inc()
+            log.exception("monitor pass failed")
         stop.wait(every_s)
 
 
