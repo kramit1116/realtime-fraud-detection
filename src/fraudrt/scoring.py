@@ -16,6 +16,7 @@ from fraudrt.model import FraudModel, top_reasons
 
 DECISIONS = Counter("fraud_decisions_total", "Payments scored", ["model_version"])
 ALERTS = Counter("fraud_alerts_total", "Alerts raised", ["model_version"])
+LOAD_FAILURES = Counter("fraud_model_load_failures_total", "Models or release state that could not be loaded", ["role"])
 LATE = Counter("fraud_late_events_total", "Payments older than the grace period")
 SCORE_SECONDS = Histogram(
     "fraud_score_seconds", "Time to turn a feature vector into a decision (model call and reasons)",
