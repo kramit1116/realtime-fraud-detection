@@ -6,6 +6,7 @@ committed in one Kafka transaction. The feature maths lives in `features.py` and
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -137,7 +138,10 @@ def main() -> None:
     a = ap.parse_args()
     logs.setup()
     if a.metrics_port:
-        start_http_server(a.metrics_port)
+        try:
+            start_http_server(a.metrics_port)
+        except OSError as e:  # a second processor on the same host: scoring must not depend on the metrics port
+            logging.getLogger("fraudrt.stream").warning("metrics server not started: %s", e)
     wait_for_broker(a.broker)
     run_processor(
         a.broker, a.model_dir, Topics(a.prefix), group=a.group or f"{a.prefix}-processor", state_dir=a.state_dir,

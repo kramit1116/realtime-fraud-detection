@@ -35,7 +35,7 @@ markers = ["integration: needs Kafka or Postgres (skipped when unavailable)"]
 
 [tool.ruff]
 line-length = 120
-src = ["src", "tests"]
+src = ["src", "tests", "bench"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

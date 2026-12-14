@@ -2,7 +2,7 @@
 install:
 	pip install -e '.[dev]'
 lint:
-	ruff check src tests
+	ruff check src tests bench
 type:
 	mypy
 test:
