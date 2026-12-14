@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Alert #{{ a.payment_id }}{% endblock %}
+{% block main %}
+<p><a href="/">Back to the queue</a></p>
+<h1>Alert #{{ a.payment_id }}</h1>
+{% if saved %}<p class="notice" role="status">Saved: marked {{ 'fraud' if saved == 'fraud' else 'not fraud' }}.{% if next_id %} <a href="/alerts/{{ next_id }}">Next open alert</a>{% endif %}</p>{% endif %}
+<div class="grid">
+<section aria-labelledby="pay">
+  <h2 id="pay">Payment</h2>
+  <dl>
+    <dt>Amount</dt><dd>{{ '%.2f'|format(a.amount) }}</dd>
+    <dt>Fraud score</dt><dd>{{ '%.3f'|format(a.score) }} <span class="muted">(alert threshold {{ '%.3f'|format(a.threshold) }})</span></dd>
+    <dt>Expected loss</dt><dd>{{ '%.2f'|format(a.score * a.amount) }}</dd>
+    <dt>Card / merchant</dt><dd>{{ a.card_id }} / {{ a.merchant_id }}</dd>
+    <dt>Event time</dt><dd>{{ a.event_time|simtime }}{% if a.late %} <span class="tag">Arrived late</span>{% endif %}</dd>
+    <dt>Model</dt><dd>{{ a.model_version }}</dd>
+  </dl>
+  <h2 id="why">Why it was flagged</h2>
+  {% if a.reasons %}<ul>{% for r in a.reasons %}<li>{{ r|capitalize }}</li>{% endfor %}</ul>
+  {% else %}<p class="muted">No single feature pushed the score up.</p>{% endif %}
+</section>
+<section aria-labelledby="rev">
+  <h2 id="rev">Your decision</h2>
+  {% if labels.analyst %}<p>Current analyst label: <strong>{{ 'fraud' if labels.analyst.is_fraud else 'not fraud' }}</strong>{% if labels.analyst.note %} ({{ labels.analyst.note }}){% endif %}. You can change it.</p>{% endif %}
+  {% if labels.chargeback %}<p class="muted">Chargeback label so far: {{ 'fraud' if labels.chargeback.is_fraud else 'not fraud' }}.</p>{% endif %}
+  <form method="post" action="/alerts/{{ a.payment_id }}/feedback">
+    <label for="note">Note (optional, up to 500 characters)</label>
+    <textarea id="note" name="note" rows="3" maxlength="500"></textarea>
+    <div class="actions">
+      <button type="submit" name="verdict" value="fraud" class="danger">Mark fraud</button>
+      <button type="submit" name="verdict" value="not_fraud">Mark not fraud</button>
+    </div>
+  </form>
+</section>
+</div>
+<section aria-labelledby="hist">
+  <h2 id="hist">Recent payments on this card</h2>
+  <table class="queue">
+    <thead><tr><th scope="col">Payment</th><th scope="col">When</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Score</th></tr></thead>
+    <tbody>{% for h in history %}
+    <tr{% if h.payment_id == a.payment_id %} aria-current="true" class="current"{% endif %}>
+      <td data-label="Payment">#{{ h.payment_id }}</td><td data-label="When">{{ h.event_time|simtime }}</td>
+      <td data-label="Amount" class="num">{{ '%.2f'|format(h.amount) }}</td><td data-label="Score" class="num">{{ '%.2f'|format(h.score) }}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endblock %}

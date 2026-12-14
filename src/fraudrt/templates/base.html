@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Alerts{% endblock %} - Fraud review</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/">Fraud review</a>
+  <nav aria-label="Main">
+    <a href="/?status=open" {% if status|default('') == 'open' %}aria-current="page"{% endif %}>Open</a>
+    <a href="/?status=reviewed" {% if status|default('') == 'reviewed' %}aria-current="page"{% endif %}>Reviewed</a>
+    <a href="/?status=all" {% if status|default('') == 'all' %}aria-current="page"{% endif %}>All</a>
+  </nav>
+</header>
+<main id="main">{% block main %}{% endblock %}</main>
+</body>
+</html>

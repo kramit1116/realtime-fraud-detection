@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ status|capitalize }} alerts{% endblock %}
+{% block main %}
+<h1>{{ status|capitalize }} alerts</h1>
+<p class="muted">Sorted by expected loss: the model's fraud probability times the amount.</p>
+<form class="filters" method="get" action="/">
+  <input type="hidden" name="status" value="{{ status }}">
+  <label for="min_score">Minimum score</label>
+  <input id="min_score" name="min_score" type="number" min="0" max="1" step="0.05" value="{{ min_score }}">
+  <button type="submit">Apply</button>
+</form>
+{% if error %}
+<p class="notice error" role="alert">{{ error }}</p>
+{% elif not rows %}
+<div class="empty">
+  <p><strong>No alerts here.</strong></p>
+  <p class="muted">{% if status == 'open' %}Nothing is waiting for review. New alerts appear as the stream scores payments.{% else %}No alerts match this filter.{% endif %}</p>
+</div>
+{% else %}
+<table class="queue">
+  <caption class="sr">Alerts, highest expected loss first</caption>
+  <thead><tr><th scope="col">Payment</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Score</th><th scope="col" class="num">Expected loss</th><th scope="col">Main reason</th><th scope="col">Status</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td data-label="Payment"><a href="/alerts/{{ r.payment_id }}">#{{ r.payment_id }}</a> <span class="muted">{{ r.event_time|simtime }}</span></td>
+    <td data-label="Amount" class="num">{{ '%.2f'|format(r.amount) }}</td>
+    <td data-label="Score" class="num">{{ '%.2f'|format(r.score) }}</td>
+    <td data-label="Expected loss" class="num">{{ '%.2f'|format(r.expected_loss) }}</td>
+    <td data-label="Main reason">{{ r.reasons[0] if r.reasons else '-' }}</td>
+    <td data-label="Status">{% if r.analyst_label is none %}<span class="tag">Open</span>{% elif r.analyst_label %}<span class="tag fraud">Fraud</span>{% else %}<span class="tag ok">Not fraud</span>{% endif %}{% if r.late %} <span class="tag">Late</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a href="/?status={{ status }}&min_score={{ min_score }}&page={{ page - 1 }}">Previous</a>{% endif %}
+  <span class="muted">Page {{ page }}</span>
+  {% if more %}<a href="/?status={{ status }}&min_score={{ min_score }}&page={{ page + 1 }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}
