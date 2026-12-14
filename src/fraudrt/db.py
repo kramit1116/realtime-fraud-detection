@@ -99,16 +99,16 @@ INSERT INTO decisions (payment_id, card_id, merchant_id, event_time, arrival_tim
 VALUES (%(payment_id)s, %(card_id)s, %(merchant_id)s, %(event_time)s, %(arrival_time)s, %(amount)s, %(score)s,
         %(alert)s, %(late)s, %(model_version)s, %(threshold)s, %(features)s, %(reasons)s, %(cohort)s,
         %(score_ms)s, %(error)s, %(shadow_version)s, %(shadow_score)s)
-ON CONFLICT (payment_id) DO UPDATE SET
-    score = EXCLUDED.score, alert = EXCLUDED.alert, late = EXCLUDED.late, model_version = EXCLUDED.model_version,
-    threshold = EXCLUDED.threshold, features = EXCLUDED.features, reasons = EXCLUDED.reasons,
-    cohort = EXCLUDED.cohort, score_ms = EXCLUDED.score_ms, serve_error = EXCLUDED.serve_error,
-    shadow_version = EXCLUDED.shadow_version, shadow_score = EXCLUDED.shadow_score
+ON CONFLICT (payment_id) DO NOTHING
 """
 
 
 def upsert_decisions(conn: psycopg.Connection[Any], decisions: list[dict[str, Any]]) -> int:
-    """Store a batch in one transaction. Returns the batch size (rows touched, new or replayed)."""
+    """Store a batch in one transaction. Returns the batch size (new or replayed rows).
+
+    A payment is scored once, so the first stored decision wins: replaying a batch (or a whole topic, after
+    a restart) never overwrites what analysts already saw. A decision is never edited by a later message.
+    """
     defaults = {"cohort": None, "score_ms": None, "error": None, "shadow_version": None, "shadow_score": None}
     rows = [
         {**defaults, **d, "features": Jsonb(d["features"]), "reasons": Jsonb(d.get("reasons", []))} for d in decisions
