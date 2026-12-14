@@ -1,10 +1,11 @@
 # Progress
 
 ## Done
-- Design written (docs/design.md).
+- Design (docs/design.md).
+- M0 scaffold: package, pyproject, ruff/mypy/pytest via `make check`, compose file (Kafka KRaft, Postgres, MLflow).
 
 ## Next
-- M0: scaffold and docker compose (Kafka, Postgres, MLflow), then M1 simulator.
+- M1: simulator and docs/simulator.md.
 
 ## Known problems
-- None yet.
+- ghcr.io is blocked in the session, so the MLflow image cannot be pulled here; compose is verified on `claude/ci`.
