@@ -38,7 +38,8 @@ class Reference:
     n: int
 
     def save(self, path: Path) -> None:
-        path.write_text(json.dumps({"edges": self.edges, "props": self.props, "alert_rate": self.alert_rate, "n": self.n}))
+        d = {"edges": self.edges, "props": self.props, "alert_rate": self.alert_rate, "n": self.n}
+        path.write_text(json.dumps(d))
 
     @classmethod
     def load(cls, path: Path) -> Reference:
@@ -51,7 +52,7 @@ def _counts(values: F64, edges: list[float]) -> F64:
     nan = np.isnan(values)
     idx = np.searchsorted(np.asarray(edges), values[~nan], side="right")
     c = np.bincount(idx, minlength=len(edges) + 1).astype(np.float64)
-    return np.r_[c, float(nan.sum())]
+    return np.asarray(np.r_[c, float(nan.sum())], dtype=np.float64)
 
 
 def build_reference(df: pd.DataFrame, alert_rate: float, bins: int = BINS) -> Reference:
@@ -118,7 +119,9 @@ def matured_metrics(
             "precision_at_budget": b.precision}  # fmt: skip
 
 
-def windows(decisions: pd.DataFrame, size_s: float, start: float, end: float) -> list[tuple[float, float, pd.DataFrame]]:
+def windows(
+    decisions: pd.DataFrame, size_s: float, start: float, end: float
+) -> list[tuple[float, float, pd.DataFrame]]:
     """Split decisions into consecutive windows of arrival time [t, t + size)."""
     out = []
     t = start
