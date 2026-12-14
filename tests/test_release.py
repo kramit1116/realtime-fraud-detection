@@ -140,15 +140,20 @@ def test_trigger_reasons() -> None:
     assert [t.observe(3.0, 0.0, None) for _ in range(3)][-1] == "alert_rate_high"
 
 
+def _saved(tmp_path: Path, version: str) -> str:
+    tiny_model(version).save(tmp_path / version)
+    return str(tmp_path / version)
+
+
 def test_manager_moves_through_stages_in_order_and_audits(tmp_path: Path) -> None:
     aliases: list[tuple[str, str]] = []
     path = tmp_path / "s.json"
     m = R.ReleaseManager(R.ReleaseState("d1", "v1"), path, lambda a, v: aliases.append((a, v)))
     with pytest.raises(RuntimeError):
         m.start_canary(1.0, 0.1)  # no shadow yet
-    m.start_shadow(1.0, "d2", "v2")
+    m.start_shadow(1.0, _saved(tmp_path, "v2"), "v2")
     with pytest.raises(RuntimeError):
-        m.start_shadow(2.0, "d3", "v3")  # one candidate at a time
+        m.start_shadow(2.0, _saved(tmp_path, "v3"), "v3")  # one candidate at a time
     m.start_canary(2.0, 0.1)
     assert R.ReleaseState.load(path).stage == R.CANARY
     m.promote(3.0)
@@ -160,7 +165,7 @@ def test_manager_moves_through_stages_in_order_and_audits(tmp_path: Path) -> Non
 
 def test_rollback_restores_the_champion_and_keeps_reasons(tmp_path: Path) -> None:
     m = R.ReleaseManager(R.ReleaseState("d1", "v1"), tmp_path / "s.json")
-    m.start_shadow(1.0, "d2", "v2")
+    m.start_shadow(1.0, _saved(tmp_path, "v2"), "v2")
     m.start_canary(2.0, 0.1)
     m.rollback(3.0, ["alert rate 0.2 outside 0.004 to 0.025"])
     st = R.ReleaseState.load(tmp_path / "s.json")
