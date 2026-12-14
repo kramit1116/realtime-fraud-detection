@@ -39,7 +39,7 @@ docker compose up --build        # Kafka, Postgres, MLflow, trainer, simulator, 
 | Processor metrics, monitor report | http://localhost:9101/metrics, http://localhost:9102/report |
 
 The trainer builds the first model (about a minute), then the simulator publishes 60 simulated days as fast as the
-processor can take them. CI builds and starts this stack on the `claude/ci` branch and checks every service (see Limitations for its status).
+processor can take them. CI builds and starts this stack on the `claude/ci` branch and checks every service; the run of 2026-12-14 (id 49400453371) passed, in about 7 minutes.
 
 Without Docker, for development (needs Python 3.11+, a Kafka broker on `localhost:9092` and Postgres with user, password
 and database `fraud`; tests that need them skip when they are absent):
@@ -160,7 +160,7 @@ rollback, and the full scenario on a smaller world (`tests/test_monitoring*.py`,
 - Retraining is triggered and run in the scenario; in the compose stack nothing starts a retrain automatically yet. The
   pieces (`release.py`, the state file the processor polls, the registry aliases) are there, the scheduler is not.
 - No authentication on the UI or the metrics endpoints; they are for a trusted network.
-- The compose stack has not been run by hand on a laptop; CI runs it.
+- The compose stack was run by CI, not by hand on a laptop, and its smoke check looks for stored decisions, alerts and healthy services, not for correct values.
 
 ## Layout
 

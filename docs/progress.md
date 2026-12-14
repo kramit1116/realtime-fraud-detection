@@ -9,7 +9,7 @@
 - M8: `bench/` and `results/bench_*`, README, Dockerfile, compose app services, `.github/workflows/ci.yml`.
 
 ## Next
-- Run CI on `claude/ci` once (compose job has never run) and fix what it finds; then update README Limitations.
+- CI run 49400453371 on `claude/ci` passed (checks and compose). Push there again only at the end of a stage.
 - Interview notes in the control repo (`interview-notes/realtime-fraud-detection.md`).
 - Wire a scheduler that starts a retrain from the trigger in the compose stack (only the scenario does it today).
 - Chargeback labels reach Postgres; the UI does not show them yet.
