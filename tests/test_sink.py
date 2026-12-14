@@ -50,3 +50,23 @@ def test_sink_stores_each_decision_once_after_a_replay() -> None:
     # a second run with the same group finds nothing new (offsets were committed after the database commit)
     assert sink.run(BROKER, topics, f"{prefix}-sink", stop_after_idle_s=2) is None
     assert conn.execute("SELECT count(*) AS n FROM decisions").fetchone()["n"] == 40  # type: ignore[index]
+
+
+def test_sink_stores_chargebacks_from_the_ingress_log_and_skips_payments() -> None:
+    try:
+        conn = db.connect()
+    except psycopg.OperationalError:
+        pytest.skip("no Postgres")
+    conn.execute("DROP TABLE IF EXISTS labels, decisions")
+    db.init_schema(conn)
+    prefix = f"sl{uuid.uuid4().hex[:6]}"
+    topics = Topics(prefix)
+    ensure_topics(BROKER, topics)
+    p = Producer({"bootstrap.servers": BROKER})
+    recs = [{"kind": "payment", "payment_id": 1}, {"kind": "label", "payment_id": 1, "report_time": 90.0}] * 2
+    for r in recs:  # repeated on purpose: a replayed report must not create a second row
+        p.produce(topics.events, key="9", value=json.dumps(r))
+    p.flush()
+    sink.run(BROKER, topics, f"{prefix}-sink", stop_after_idle_s=3)
+    assert db.chargeback_ids(conn) == {1}
+    assert db.chargeback_ids(conn, known_at=50.0) == set()

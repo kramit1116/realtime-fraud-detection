@@ -49,19 +49,43 @@ def drain(consumer: Consumer, conn: Any, batch_size: int = 500, max_wait_s: floa
     return n
 
 
+def drain_labels(consumer: Consumer, conn: Any, batch_size: int = 2000, max_wait_s: float = 0.5) -> int:
+    """Read the ingress log and store the chargeback reports in it (payments are skipped)."""
+    reports: list[tuple[int, float]] = []
+    seen = 0
+    deadline = time.time() + max_wait_s
+    while seen < batch_size and time.time() < deadline:
+        m = consumer.poll(0.1)
+        if m is None or m.error():
+            continue
+        seen += 1
+        rec = json.loads(m.value() or b"{}")
+        if rec.get("kind") == "label":
+            reports.append((int(rec["payment_id"]), float(rec["report_time"])))
+    if not seen:
+        return 0
+    if reports:
+        db.upsert_chargebacks(conn, reports)
+    consumer.commit(asynchronous=False)
+    return seen
+
+
 def run(broker: str, topics: Topics, group: str, stop_after_idle_s: float | None = None) -> None:
     conn = db.connect()
     db.init_schema(conn)
     consumer = make_consumer(broker, topics.decisions, group)
+    label_consumer = make_consumer(broker, topics.events, f"{group}-labels")
     idle_since = time.time()
     try:
         while True:
-            if drain(consumer, conn):
+            moved = drain(consumer, conn) + drain_labels(label_consumer, conn)
+            if moved:
                 idle_since = time.time()
             elif stop_after_idle_s is not None and time.time() - idle_since > stop_after_idle_s:
                 return
     finally:
         consumer.close()
+        label_consumer.close()
         conn.close()
 
 

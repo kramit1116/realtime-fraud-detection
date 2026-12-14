@@ -44,8 +44,15 @@ CREATE TABLE IF NOT EXISTS labels (
     labelled_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (payment_id, source)
 );
--- Simulated time at which a chargeback was reported (null for analyst labels).
-ALTER TABLE labels ADD COLUMN IF NOT EXISTS reported_at DOUBLE PRECISION;
+-- Simulated time at which a chargeback was reported (null for analyst labels). Added to databases created
+-- before it existed; the check avoids ALTER TABLE, which would wait for every open transaction that read labels.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'labels' AND column_name = 'reported_at') THEN
+        ALTER TABLE labels ADD COLUMN reported_at DOUBLE PRECISION;
+    END IF;
+END $$;
 """
 
 
