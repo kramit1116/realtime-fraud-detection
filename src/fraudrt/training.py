@@ -96,6 +96,7 @@ def train_model(parts: dict[str, pd.DataFrame], review_cost: float = REVIEW_COST
         va["label"].to_numpy(bool), va["amount"].to_numpy(), p_va, review_cost, ALERT_BUDGET_RATE
     )
     model.threshold = thr
+    model.feature_median = {n: float(tr[n].median()) for n in FEATURE_NAMES}
     info = {"best_iteration": int(booster.best_iteration), "threshold": thr, "valid_loss": loss}
     return model, info
 

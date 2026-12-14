@@ -73,7 +73,10 @@ class SlowModel(FraudModel):
 
 
 def clone(model: FraudModel, version: str, **changes: Any) -> FraudModel:
-    return FraudModel(model.booster, model.calib_x, model.calib_y, changes.get("threshold", model.threshold), version)
+    return FraudModel(
+        model.booster, model.calib_x, model.calib_y, changes.get("threshold", model.threshold), version,
+        model.feature_median,
+    )  # fmt: skip
 
 
 def measure_ms(model: FraudModel, rows: pd.DataFrame, n: int = 200, seed: int = 0) -> np.ndarray:

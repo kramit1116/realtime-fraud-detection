@@ -44,7 +44,7 @@ def decide(model: FraudModel, rec: dict[str, Any], feats: dict[str, float], late
         import pandas as pd
 
         row = pd.DataFrame([feats])
-        out["reasons"] = top_reasons(model.contributions(row).iloc[0])
+        out["reasons"] = top_reasons(model.contributions(row).iloc[0], feats, model.feature_median)
     SCORE_SECONDS.observe(time.perf_counter() - t0)
     DECISIONS.labels(model.version).inc()
     if alert:
