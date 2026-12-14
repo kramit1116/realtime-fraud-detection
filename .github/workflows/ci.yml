@@ -69,6 +69,18 @@ jobs:
           ok http://localhost:3000/api/health
           curl -fsS http://localhost:3000/api/search?query=Fraud | grep -q 'Fraud scoring overview'
           docker compose exec -T postgres psql -U fraud -d fraud -tAc "select count(*) from decisions where alert" | grep -vq '^0$'
+          ok http://localhost:5000/health
+          curl -fsS "http://localhost:5000/api/2.0/mlflow/registered-models/alias?name=fraud-scorer&alias=champion" | grep -q '"version"'
+      - name: A second start must not change stored decisions
+        run: |
+          q="select md5(string_agg(payment_id::text || ':' || score::text || ':' || late::text, ',' order by payment_id)), count(*) from decisions"
+          before=$(docker compose exec -T postgres psql -U fraud -d fraud -tAc "$q")
+          docker compose start simulator
+          sleep 60
+          docker compose logs simulator | grep -q "nothing to publish"
+          after=$(docker compose exec -T postgres psql -U fraud -d fraud -tAc "$q")
+          echo "before: $before"; echo "after: $after"
+          [ "$before" = "$after" ]
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail=80

@@ -67,3 +67,16 @@ def test_compose_commands_point_at_real_modules_and_flags() -> None:
         help_text = subprocess.run([sys.executable, "-m", module, "--help"], capture_output=True, text=True, check=True)
         for flag in flags:
             assert flag in help_text.stdout, f"{name}: {module} has no {flag}"
+
+
+def test_compose_wires_mlflow_into_the_trainer_and_keeps_the_simulator_restartable() -> None:
+    """Finding 5 and 2 of review 1: MLflow is used by the stack, and a second start is harmless."""
+    compose = yaml.safe_load((ROOT.parent / "docker-compose.yml").read_text())["services"]
+    trainer = compose["trainer"]
+    assert "--mlflow-uri http://mlflow:5000" in trainer["command"]
+    assert trainer["depends_on"]["mlflow"]["condition"] == "service_healthy"
+    assert "healthcheck" in compose["mlflow"]
+    assert "mlflow-artifacts:/" in compose["mlflow"]["command"]  # clients upload through the server
+    assert compose["simulator"].get("restart", "no") == "no"
+    ci = (ROOT.parent / ".github/workflows/ci.yml").read_text()
+    assert "alias=champion" in ci and "nothing to publish" in ci
