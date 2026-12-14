@@ -12,11 +12,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from prometheus_client import Counter, Histogram, start_http_server
 from quixstreams import Application
 from quixstreams.state.base import State
 
 from fraudrt import features as F
+from fraudrt import logs
 from fraudrt.model import FraudModel, top_reasons
+
+DECISIONS = Counter("fraud_decisions_total", "Payments scored", ["model_version"])
+ALERTS = Counter("fraud_alerts_total", "Alerts raised", ["model_version"])
+LATE = Counter("fraud_late_events_total", "Payments older than the grace period")
+SCORE_SECONDS = Histogram(
+    "fraud_score_seconds", "Time to turn a feature vector into a decision (model call and reasons)",
+    buckets=(0.0002, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.5),
+)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -43,6 +53,7 @@ def clean(v: float) -> float | None:
 
 def decide(model: FraudModel, rec: dict[str, Any], feats: dict[str, float], late: bool) -> dict[str, Any]:
     """Turn a feature vector into the decision record that is published and stored."""
+    t0 = time.perf_counter()
     score = model.score_row(feats)
     alert = score >= model.threshold
     out: dict[str, Any] = {
@@ -56,6 +67,12 @@ def decide(model: FraudModel, rec: dict[str, Any], feats: dict[str, float], late
 
         row = pd.DataFrame([feats])
         out["reasons"] = top_reasons(model.contributions(row).iloc[0])
+    SCORE_SECONDS.observe(time.perf_counter() - t0)
+    DECISIONS.labels(model.version).inc()
+    if alert:
+        ALERTS.labels(model.version).inc()
+    if late:
+        LATE.inc()
     return out
 
 
@@ -140,7 +157,11 @@ def main() -> None:
     ap.add_argument("--state-dir", type=Path, default=Path("state"))
     ap.add_argument("--at-least-once", action="store_true", help="comparison mode for the throughput benchmark")
     ap.add_argument("--commit-interval", type=float, default=1.0)
+    ap.add_argument("--metrics-port", type=int, default=9101, help="Prometheus metrics; 0 turns them off")
     a = ap.parse_args()
+    logs.setup()
+    if a.metrics_port:
+        start_http_server(a.metrics_port)
     wait_for_broker(a.broker)
     run_processor(
         a.broker, a.model_dir, Topics(a.prefix), group=a.group or f"{a.prefix}-processor", state_dir=a.state_dir,
