@@ -44,7 +44,7 @@ jobs:
 
   compose:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Build and start the whole system
@@ -74,6 +74,15 @@ jobs:
       - name: A second start must not change stored decisions
         run: |
           q="select md5(string_agg(payment_id::text || ':' || score::text || ':' || late::text, ',' order by payment_id)), count(*) from decisions"
+          # wait until the processor has finished the whole log: the count must not change for 30 seconds
+          last=-1; same=0
+          for i in $(seq 1 90); do
+            n=$(docker compose exec -T postgres psql -U fraud -d fraud -tAc "select count(*) from decisions")
+            if [ "$n" = "$last" ]; then same=$((same+1)); else same=0; fi
+            [ "$same" -ge 3 ] && break
+            last=$n; sleep 10
+          done
+          echo "decisions stable at $n"
           before=$(docker compose exec -T postgres psql -U fraud -d fraud -tAc "$q")
           docker compose start simulator
           sleep 60
