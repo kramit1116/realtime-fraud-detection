@@ -6,7 +6,8 @@
 - M1 simulator (src/fraudrt/simulator.py, tests, docs/simulator.md).
 
 ## Next
-- M4: streaming app (Quix Streams, exactly-once), equality and crash tests.
+- M4 done: stream.py, ingest.py; integration tests (equality on >=100k events, kill -9 crash test with changelog recovery) pass locally against Kafka.
+- M5: Postgres sink, analyst UI (FastAPI+HTMX), feedback, Playwright check.
 - M2 done: feature functions, offline replay, leakage tests.
 - M3 done: training, rules baseline, calibration, cost threshold, MLflow registry; results/train_baseline.json.
 
