@@ -1,0 +1,123 @@
+{
+  "date": "2026-12-14",
+  "commit": "51ee9ae",
+  "hardware": "x86_64, Linux-6.18.44-fc-v1607-x86_64-with-glibc2.39",
+  "simulator": {
+    "seed": 7,
+    "scenario": "baseline",
+    "days": 60,
+    "n_customers": 2000
+  },
+  "split": {
+    "label_cut": 44.0,
+    "gap": 14.0,
+    "calib_days": 5.0,
+    "valid_days": 5.0,
+    "train_start": 0.0,
+    "train_end": 20.0,
+    "valid_end": 25.0,
+    "calib_end": 30.0,
+    "rows": {
+      "train": 56569,
+      "valid": 14200,
+      "calib": 14221,
+      "test": 84738
+    },
+    "positives_known_at_cut": {
+      "train": 329,
+      "valid": 59,
+      "calib": 100,
+      "test": 296
+    }
+  },
+  "review_cost": 5.0,
+  "alert_budget_rate": 0.005,
+  "rules": {
+    "amount_limit": 250.0,
+    "burst_count": 6.0,
+    "speed_kmh": 1500.0,
+    "min_hits": 2.0
+  },
+  "model": {
+    "best_iteration": 31,
+    "threshold": 0.25,
+    "valid_loss": 1913.8000000000047
+  },
+  "metrics": {
+    "n_test": 84738,
+    "n_fraud": 697,
+    "fraud_rate": 0.008225353442375322,
+    "lightgbm": {
+      "pr_auc": 0.8073963766430895,
+      "recall_at_budget": 0.5896700143472023,
+      "precision_at_budget": 0.9700488564752532,
+      "loss": 24805.63,
+      "caught_fraud": 75763.13,
+      "alerts": 649.0,
+      "pr_auc_reported_labels": 0.6968705622386107,
+      "pr_auc_ci95": [
+        0.7611887133687586,
+        0.8456793206103712
+      ],
+      "recall_at_budget_ci95": [
+        0.5126764439471441,
+        0.6529493377483444
+      ],
+      "loss_ci95": [
+        19764.2045,
+        31662.196250000005
+      ]
+    },
+    "rules": {
+      "pr_auc": 0.18871765007921823,
+      "recall_at_budget": 0.19368723098995697,
+      "precision_at_budget": 0.3186291864334773,
+      "loss": 46887.92,
+      "caught_fraud": 54510.840000000004,
+      "alerts": 815.0,
+      "pr_auc_reported_labels": 0.16275887001824682,
+      "pr_auc_ci95": [
+        0.14307284560256434,
+        0.2327311231097712
+      ],
+      "recall_at_budget_ci95": [
+        0.15369986033519556,
+        0.23577275907864115
+      ],
+      "loss_ci95": [
+        38262.2635,
+        56872.02525
+      ]
+    },
+    "money_saved_vs_rules": 22082.289999999997,
+    "money_saved_vs_rules_ci95": [
+      17135.045749999997,
+      27315.50450000001
+    ],
+    "loss_if_no_alerts": 97323.76000000001
+  },
+  "reliability": [
+    {
+      "mean_predicted": 1.726463083185692e-09,
+      "observed_rate": 0.0003748125937031484,
+      "n": 26680
+    },
+    {
+      "mean_predicted": 0.00013931400188735933,
+      "observed_rate": 0.00013998740113389796,
+      "n": 42861
+    },
+    {
+      "mean_predicted": 0.04043412523048595,
+      "observed_rate": 0.0448114759492005,
+      "n": 15197
+    }
+  ],
+  "note": "Synthetic data. Metrics use the simulator's true fraud flag; pr_auc_reported_labels uses the chargebacks reported by the end of the run.",
+  "mlflow": {
+    "run_id": "b3fb3606be3d4186b8b94b4c8355fffb",
+    "model_uri": "models:/m-5d0159c2dc1344809656e0b9de033c31",
+    "version": 1,
+    "became_champion": true
+  }
+}
