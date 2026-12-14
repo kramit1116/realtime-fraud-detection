@@ -67,6 +67,30 @@ def test_sink_stores_chargebacks_from_the_ingress_log_and_skips_payments() -> No
     for r in recs:  # repeated on purpose: a replayed report must not create a second row
         p.produce(topics.events, key="9", value=json.dumps(r))
     p.flush()
-    sink.run(BROKER, topics, f"{prefix}-sink", stop_after_idle_s=3)
+    sink.run(BROKER, topics, f"{prefix}-sink", stop_after_idle_s=10)  # a new group needs a few seconds to be assigned
     assert db.chargeback_ids(conn) == {1}
     assert db.chargeback_ids(conn, known_at=50.0) == set()
+
+
+def test_a_message_that_is_not_json_does_not_stop_the_sink() -> None:
+    """Finding 6 of review 1: log and skip it, store the rest, and do not read it again after a restart."""
+    try:
+        conn = db.connect()
+    except psycopg.OperationalError:
+        pytest.skip("no Postgres")
+    conn.execute("DROP TABLE IF EXISTS labels, decisions")
+    db.init_schema(conn)
+    prefix = f"sb{uuid.uuid4().hex[:6]}"
+    topics = Topics(prefix)
+    ensure_topics(BROKER, topics)
+    p = Producer({"bootstrap.servers": BROKER})
+    p.produce(topics.decisions, key="1", value=json.dumps(_decision(1)))
+    p.produce(topics.decisions, key="x", value=b"not json")
+    p.produce(topics.decisions, key="y", value=b"[1, 2]")  # JSON, but not an object
+    p.produce(topics.decisions, key="2", value=json.dumps(_decision(2)))
+    p.produce(topics.events, key="z", value=b"\xff\xfe not utf-8")
+    p.flush()
+    sink.run(BROKER, topics, f"{prefix}-sink", stop_after_idle_s=10)
+    assert conn.execute("SELECT count(*) AS n FROM decisions").fetchone()["n"] == 2  # type: ignore[index]
+    sink.run(BROKER, topics, f"{prefix}-sink", stop_after_idle_s=4)  # a restart: no crash, nothing changes
+    assert conn.execute("SELECT count(*) AS n FROM decisions").fetchone()["n"] == 2  # type: ignore[index]
