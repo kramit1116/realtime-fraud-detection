@@ -75,7 +75,7 @@ def test_reasons_are_plain_words_for_a_flagged_payment(world):
     model, _ = train_model(parts)
     te = parts["test"]
     top = te.loc[te["is_fraud"]].head(20)
-    reasons = top_reasons(model.contributions(top).iloc[0], 3)
+    reasons = top_reasons(model.contributions(top).iloc[0], k=3)
     assert 1 <= len(reasons) <= 3 and all(isinstance(r, str) and len(r) > 10 for r in reasons)
 
 
@@ -91,3 +91,49 @@ def test_rules_tuning_lowers_training_cost(world):
         return a[y & ~al].sum() + 5.0 * al.sum()
 
     assert cost(tuned) <= cost(default)
+
+
+def test_reason_wording_follows_the_direction_of_the_value():
+    """Finding 3 of review 1: a small amount must never be described as a large one."""
+    import pandas as pd
+
+    from fraudrt.model import reason_text
+
+    med = {"amount": 40.0, "c_since_last_s": 3600.0, "dist_home_km": 8.0}
+    small = reason_text("amount", 2.62, med["amount"])
+    large = reason_text("amount", 900.0, med["amount"])
+    assert "large" not in small and "small" in small and "2.62" in small
+    assert "large" in large and "small" not in large
+    assert "very short" in reason_text("c_since_last_s", 5.0, med["c_since_last_s"])
+    assert "long time" in reason_text("c_since_last_s", 7200.0, med["c_since_last_s"])
+    assert "far from" in reason_text("dist_home_km", 900.0, med["dist_home_km"])
+    assert "close to" in reason_text("dist_home_km", 0.2, med["dist_home_km"])
+    # without medians (an older model file) the value is shown and the wording stays the generic one
+    assert "(2.62)" in reason_text("amount", 2.62, None)
+    assert "missing" in reason_text("c_n_1h", float("nan"), 3.0)
+    # through top_reasons with a contribution row
+    contrib = pd.Series({"amount": 2.0, "c_n_1h": 0.5, "hour_local": -1.0})
+    got = top_reasons(contrib, {"amount": 2.62, "c_n_1h": 1.0, "hour_local": 3}, {"amount": 40.0, "c_n_1h": 1.0}, k=2)
+    assert got[0].startswith("unusually small amount") and len(got) == 2
+
+
+def test_trained_model_carries_medians_and_card_testing_alerts_say_small(world):
+    _, _, parts = world
+    model, _ = train_model(parts)
+    assert model.feature_median is not None and set(model.feature_median) >= {"amount", "dist_home_km"}
+    import tempfile
+    from pathlib import Path
+
+    from fraudrt.features import FEATURE_NAMES as FN
+    from fraudrt.model import FraudModel
+
+    with tempfile.TemporaryDirectory() as d:
+        model.save(Path(d))
+        again = FraudModel.load(Path(d))
+    assert again.feature_median == model.feature_median
+    te = parts["test"]
+    low = te[te["amount"] < model.feature_median["amount"]].head(50)
+    contrib = model.contributions(low)
+    for i in range(len(low)):
+        r = top_reasons(contrib.iloc[i], {n: float(low.iloc[i][n]) for n in FN}, model.feature_median, k=5)
+        assert not any(x.startswith("unusually large amount") for x in r)
