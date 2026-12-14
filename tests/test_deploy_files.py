@@ -46,3 +46,24 @@ def test_provisioning_files_parse_and_point_at_the_same_datasource() -> None:
     assert prov["providers"][0]["options"]["path"] == "/var/lib/grafana/dashboards"
     prom = yaml.safe_load((ROOT / "prometheus.yml").read_text())
     assert {j["job_name"] for j in prom["scrape_configs"]} == {"processor", "monitor", "ui"}
+
+
+def test_compose_commands_point_at_real_modules_and_flags() -> None:
+    import importlib
+    import subprocess
+    import sys
+
+    compose = yaml.safe_load((ROOT.parent / "docker-compose.yml").read_text())
+    for name, svc in compose["services"].items():
+        cmd = svc.get("command")
+        if not isinstance(cmd, str) or "-m fraudrt." not in cmd:
+            continue
+        words = cmd.split()
+        module = words[words.index("-m") + 1]
+        importlib.import_module(module)
+        flags = [w for w in words if w.startswith("--")]
+        if not flags:
+            continue
+        help_text = subprocess.run([sys.executable, "-m", module, "--help"], capture_output=True, text=True, check=True)
+        for flag in flags:
+            assert flag in help_text.stdout, f"{name}: {module} has no {flag}"

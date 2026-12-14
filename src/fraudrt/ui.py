@@ -126,7 +126,7 @@ def create_app(conninfo: str | None = None) -> FastAPI:
 def main() -> None:
     import uvicorn
 
-    uvicorn.run("fraudrt.ui:create_app", factory=True, host="0.0.0.0", port=8000, log_level="warning")
+    uvicorn.run(create_app, factory=True, host="0.0.0.0", port=8000, log_level="warning")
 
 
 if __name__ == "__main__":
