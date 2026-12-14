@@ -1,6 +1,6 @@
 {
   "date": "2026-12-14",
-  "commit": "51ee9ae",
+  "commit": "c48a8e2",
   "hardware": "x86_64, Linux-6.18.44-fc-v1607-x86_64-with-glibc2.39",
   "simulator": {
     "seed": 7,
@@ -89,6 +89,48 @@
         56872.02525
       ]
     },
+    "lightgbm_expected_cost": {
+      "pr_auc": 0.8073963766430895,
+      "recall_at_budget": 0.5896700143472023,
+      "precision_at_budget": 0.9700488564752532,
+      "loss": 13562.65,
+      "caught_fraud": 90031.10999999999,
+      "alerts": 1254.0,
+      "pr_auc_reported_labels": 0.6968705622386107,
+      "pr_auc_ci95": [
+        0.7611887133687586,
+        0.8456793206103712
+      ],
+      "recall_at_budget_ci95": [
+        0.5126764439471441,
+        0.6529493377483444
+      ],
+      "loss_ci95": [
+        11257.36475,
+        15647.440500000002
+      ]
+    },
+    "lightgbm_expected_cost_budget": {
+      "pr_auc": 0.8073963766430895,
+      "recall_at_budget": 0.5896700143472023,
+      "precision_at_budget": 0.9700488564752532,
+      "loss": 22239.5,
+      "caught_fraud": 77199.26000000001,
+      "alerts": 423.0,
+      "pr_auc_reported_labels": 0.6968705622386107,
+      "pr_auc_ci95": [
+        0.7611887133687586,
+        0.8456793206103712
+      ],
+      "recall_at_budget_ci95": [
+        0.5126764439471441,
+        0.6529493377483444
+      ],
+      "loss_ci95": [
+        17628.065749999998,
+        27455.716
+      ]
+    },
     "money_saved_vs_rules": 22082.289999999997,
     "money_saved_vs_rules_ci95": [
       17135.045749999997,
@@ -113,11 +155,5 @@
       "n": 15197
     }
   ],
-  "note": "Synthetic data. Metrics use the simulator's true fraud flag; pr_auc_reported_labels uses the chargebacks reported by the end of the run.",
-  "mlflow": {
-    "run_id": "b3fb3606be3d4186b8b94b4c8355fffb",
-    "model_uri": "models:/m-5d0159c2dc1344809656e0b9de033c31",
-    "version": 1,
-    "became_champion": true
-  }
+  "note": "Synthetic data. Metrics use the simulator's true fraud flag; pr_auc_reported_labels uses the chargebacks reported by the end of the run."
 }
