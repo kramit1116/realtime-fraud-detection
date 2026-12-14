@@ -154,7 +154,7 @@ def serve_day(w: World, day: int, state: R.ReleaseState, latency_ms: dict[str, n
         if mask.any():
             v = champ if name == R.CHAMPION_COHORT else str(state.challenger_version)
             ms[mask] = rng.choice(latency_ms[v], int(mask.sum()))
-    out = rows[["payment_id", "card_id", "arrival_time", "amount", "is_fraud", *FEATURE_NAMES]].copy()
+    out = rows[["payment_id", "card_id", "arrival_time", "is_fraud", *FEATURE_NAMES]].copy()  # amount is a feature
     out["score"], out["alert"] = score, score >= thr
     out["cohort"], out["score_ms"], out["error"] = cohort, ms, False
     return out
@@ -314,12 +314,22 @@ def summarise(w: World, plan: Plan, timeline: list[dict[str, Any]], mgr: R.Relea
         "audit": [{"day": a.sim_time / DAY, "action": a.action, **a.detail} for a in mgr.audit],
         "alias_moves": aliases, "timeline": timeline,
     }  # fmt: skip
+    served = [t for t in timeline if t["day"] >= plan.change_day]
+    actual = {
+        "days": [plan.change_day, plan.days],
+        "missed_fraud": sum(t["truth_missed_fraud"] for t in served),
+        "caught_fraud": sum(t["truth_caught_fraud"] for t in served),
+        "review_cost": sum(t["truth_review_cost"] for t in served),
+    }
+    actual["loss"] = actual["missed_fraud"] + actual["review_cost"]
+    out["actual_loss_since_change"] = actual
+    out["loss_if_never_retrained"] = window_loss("v1", plan.change_day, plan.days)
     if promoted_day is not None:
         a, b = plan.change_day, promoted_day
         out["degraded_period"] = {
             "days": [a, b],
             "loss_with_champion_v1": window_loss("v1", a, b),
-            "loss_if_v2_had_been_live": window_loss("v2", a, b),
+            "loss_if_v2_had_been_live_hindsight": window_loss("v2", a, b),
         }
         out["after_promotion"] = {
             "days": [promoted_day, plan.days],
