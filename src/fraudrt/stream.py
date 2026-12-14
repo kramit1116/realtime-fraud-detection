@@ -62,13 +62,14 @@ def decide(model: FraudModel, rec: dict[str, Any], feats: dict[str, float], late
 def build_app(
     broker: str,
     model_dir: Path,
-    topics: Topics = Topics(),
+    topics: Topics | None = None,
     group: str = "fraud-processor",
     state_dir: Path = Path("state"),
     exactly_once: bool = True,
     commit_interval: float = 1.0,
     grace: float = F.GRACE_S,
 ) -> tuple[Application, Any]:
+    topics = topics or Topics()
     app = Application(
         broker_address=broker,
         consumer_group=group,
