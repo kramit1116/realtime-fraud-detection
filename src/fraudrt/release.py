@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import time
 from collections.abc import Callable
@@ -22,7 +23,9 @@ from scipy.stats import poisson
 
 from fraudrt import monitoring as mon
 from fraudrt.model import FraudModel
-from fraudrt.scoring import decide
+from fraudrt.scoring import LOAD_FAILURES, decide
+
+log = logging.getLogger("fraudrt.release")
 
 STEADY, SHADOW, CANARY = "steady", "shadow", "canary"
 CHAMPION_COHORT, CANARY_COHORT = "champion", "canary"
@@ -32,6 +35,10 @@ def in_canary(card_id: int, share: float) -> bool:
     """Stable choice by card, so one card is always scored by one model while a canary runs."""
     h = int.from_bytes(hashlib.blake2b(str(card_id).encode(), digest_size=8).digest(), "big")
     return (h % 10_000) < share * 10_000
+
+
+class CandidateError(ValueError):
+    """A candidate model cannot be loaded, so it never enters shadow."""
 
 
 @dataclass
@@ -56,38 +63,96 @@ class ReleaseState:
 
 
 class Router:
-    """Chooses the serving model for each payment and records what the shadow model would have said."""
+    """Chooses the serving model for each payment and records what the shadow model would have said.
+
+    Loading is defensive. A champion is the only thing that must exist to score payments; everything else
+    (a new challenger, a changed state file) may be broken without stopping the stream: the router logs and
+    counts the failure, keeps serving what it has, and tries again after `RETRY_S`.
+    """
+
+    RETRY_S = 5.0
 
     def __init__(self, champion: FraudModel, challenger: FraudModel | None = None, stage: str = STEADY,
                  share: float = 0.0) -> None:  # fmt: skip
         self.champion, self.challenger, self.stage, self.share = champion, challenger, stage, share
         self._state_path: Path | None = None
         self._state_mtime = 0.0
+        self._retry_at = 0.0
+        self.failures: dict[str, str] = {}  # role -> last error, cleared when that role loads again
 
     @classmethod
     def from_state(cls, path: Path) -> Router:
+        """Start from the state file. The champion must load (there is nothing to serve without it); a bad
+        challenger or stage in the file is tolerated and reported through `failures`."""
         r = cls(FraudModel.load(Path(ReleaseState.load(path).champion_dir)))
         r._state_path = path
         r.reload()
         return r
 
+    def _failed(self, role: str, exc: BaseException) -> None:
+        msg = f"{type(exc).__name__}: {exc}"
+        if self.failures.get(role) != msg:
+            log.warning("router: could not load %s (%s); keeping what is being served", role, msg)
+        self.failures[role] = msg
+        LOAD_FAILURES.labels(role).inc()
+        self._retry_at = time.monotonic() + self.RETRY_S
+
     def reload(self) -> bool:
-        """Re-read the state file if it changed. Returns True when the models or stage changed."""
-        if self._state_path is None:
+        """Re-read the state file if it changed. Returns True when the models or stage changed.
+
+        Never raises: a missing or corrupt state file, or a model that cannot be loaded, keeps the current
+        models in place and is retried every `RETRY_S` seconds.
+        """
+        if self._state_path is None or time.monotonic() < self._retry_at:
             return False
-        mtime = self._state_path.stat().st_mtime
-        if mtime == self._state_mtime:
+        try:
+            mtime = self._state_path.stat().st_mtime
+            if mtime == self._state_mtime:
+                return False
+            st = ReleaseState.load(self._state_path)
+        except (OSError, ValueError, TypeError) as exc:  # missing, unreadable or corrupt state file
+            self._failed("state", exc)
             return False
-        st = ReleaseState.load(self._state_path)
-        self._state_mtime = mtime
+        self.failures.pop("state", None)
+        ok = True
         if st.champion_version != self.champion.version:
-            self.champion = FraudModel.load(Path(st.champion_dir))
-        if st.challenger_dir and (self.challenger is None or st.challenger_version != self.challenger.version):
-            self.challenger = FraudModel.load(Path(st.challenger_dir))
-        if not st.challenger_dir:
+            try:
+                self.champion = FraudModel.load(Path(st.champion_dir))
+                self.failures.pop("champion", None)
+            except Exception as exc:  # keep the previous champion
+                self._failed("champion", exc)
+                ok = False
+        if st.challenger_dir:
+            if self.challenger is None or st.challenger_version != self.challenger.version:
+                try:
+                    self.challenger = FraudModel.load(Path(st.challenger_dir))
+                    self.failures.pop("challenger", None)
+                except Exception as exc:  # no challenger: every payment is answered by the champion
+                    self.challenger = None
+                    self._failed("challenger", exc)
+                    ok = False
+        else:
             self.challenger = None
+            self.failures.pop("challenger", None)
         self.stage, self.share = st.stage, st.canary_share
+        if ok:
+            self._state_mtime = mtime  # otherwise the same file is tried again after RETRY_S
+        self._write_health(st)
         return True
+
+    def _write_health(self, st: ReleaseState) -> None:
+        """Tell the release manager (another process) which candidate the processor could not load."""
+        if self._state_path is None:
+            return
+        failed = st.challenger_version if "challenger" in self.failures else None
+        body = {"challenger_failed": failed, "error": self.failures.get("challenger")}
+        path = self._state_path.with_suffix(".health")
+        try:
+            tmp = path.with_suffix(".health.tmp")
+            tmp.write_text(json.dumps(body))
+            os.replace(tmp, path)
+        except OSError as exc:  # health reporting must never stop scoring
+            log.warning("router: could not write %s: %s", path, exc)
 
     def serving(self, card_id: int) -> tuple[FraudModel, str]:
         if self.stage == CANARY and self.challenger is not None and in_canary(card_id, self.share):
@@ -229,8 +294,11 @@ class ReleaseManager:
     """
 
     def __init__(self, state: ReleaseState, state_path: Path | None = None,
-                 on_alias: Callable[[str, str], None] | None = None) -> None:  # fmt: skip
-        self.state, self.state_path, self.on_alias = state, state_path, on_alias
+                 on_alias: Callable[[str, str], None] | None = None,
+                 validate: Callable[[Path], object] | None = FraudModel.load) -> None:  # fmt: skip
+        """`validate(model_dir)` must raise if the processor could not load the candidate; the scenario, whose
+        models live in memory, passes None."""
+        self.state, self.state_path, self.on_alias, self.validate = state, state_path, on_alias, validate
         self.audit: list[AuditEntry] = []
         self._write()
 
@@ -245,6 +313,12 @@ class ReleaseManager:
         s = self.state
         if s.stage != STEADY:
             raise RuntimeError(f"a candidate is already in {s.stage}")
+        try:  # refuse a candidate the processor could not load, before anything is written
+            if self.validate is not None:
+                self.validate(Path(model_dir))
+        except Exception as exc:
+            self._log(t, "candidate_rejected", version=version, reason=f"{type(exc).__name__}: {exc}")
+            raise CandidateError(f"candidate {version} cannot be loaded: {exc}") from exc
         s.challenger_dir, s.challenger_version, s.stage, s.canary_share = model_dir, version, SHADOW, 0.0
         if self.on_alias:
             self.on_alias("challenger", version)
@@ -270,6 +344,20 @@ class ReleaseManager:
             self.on_alias("champion", s.champion_version)
         self._log(t, "promote", version=s.champion_version, replaced=old)
         self._write()
+
+    def sync_health(self, t: float) -> bool:
+        """Roll back a candidate that the processor reported it could not load (see `Router._write_health`)."""
+        s = self.state
+        if self.state_path is None or s.stage not in (SHADOW, CANARY):
+            return False
+        try:
+            body = json.loads(self.state_path.with_suffix(".health").read_text())
+        except (OSError, ValueError):
+            return False
+        if body.get("challenger_failed") and body["challenger_failed"] == s.challenger_version:
+            self.rollback(t, [f"processor could not load the candidate: {body.get('error')}"])
+            return True
+        return False
 
     def rollback(self, t: float, reasons: list[str]) -> None:
         s = self.state

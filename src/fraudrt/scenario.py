@@ -175,7 +175,7 @@ def run(plan: Plan, out_dir: Path, tracking_uri: str | None = None) -> dict[str,
     w = World(plan)
     state = R.ReleaseState("models/v1", "v1")
     aliases: list[tuple[str, str]] = []
-    mgr = R.ReleaseManager(state, on_alias=lambda a, v: aliases.append((a, v)))
+    mgr = R.ReleaseManager(state, on_alias=lambda a, v: aliases.append((a, v)), validate=None)
     trig = R.RetrainTrigger()
     latency = {"v1": measure_ms(w.models["v1"], w.frame[w.frame["day"] < plan.first_day])}
     timeline: list[dict[str, Any]] = []
