@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS labels (
     labelled_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (payment_id, source)
 );
+-- Simulated time at which a chargeback was reported (null for analyst labels).
+ALTER TABLE labels ADD COLUMN IF NOT EXISTS reported_at DOUBLE PRECISION;
 """
 
 
@@ -80,15 +82,49 @@ def upsert_decisions(conn: psycopg.Connection[Any], decisions: list[dict[str, An
     return len(rows)
 
 
-def record_label(conn: psycopg.Connection[Any], payment_id: int, source: str, is_fraud: bool, note: str = "") -> None:
+def record_label(
+    conn: psycopg.Connection[Any], payment_id: int, source: str, is_fraud: bool, note: str = "",
+    reported_at: float | None = None,
+) -> None:  # fmt: skip
     """The latest label of a given source wins; the other source is kept so the two can be compared."""
     conn.execute(
-        """INSERT INTO labels (payment_id, source, is_fraud, note) VALUES (%s, %s, %s, %s)
+        """INSERT INTO labels (payment_id, source, is_fraud, note, reported_at) VALUES (%s, %s, %s, %s, %s)
            ON CONFLICT (payment_id, source) DO UPDATE SET
-               is_fraud = EXCLUDED.is_fraud, note = EXCLUDED.note, labelled_at = now()""",
-        (payment_id, source, is_fraud, note),
+               is_fraud = EXCLUDED.is_fraud, note = EXCLUDED.note, labelled_at = now(),
+               reported_at = EXCLUDED.reported_at""",
+        (payment_id, source, is_fraud, note, reported_at),
     )
     conn.commit()
+
+
+def upsert_chargebacks(conn: psycopg.Connection[Any], reports: list[tuple[int, float]]) -> int:
+    """Store chargeback reports (payment_id, report_time). Replaying a report changes nothing."""
+    with conn.cursor() as cur:
+        cur.executemany(
+            """INSERT INTO labels (payment_id, source, is_fraud, reported_at) VALUES (%s, 'chargeback', TRUE, %s)
+               ON CONFLICT (payment_id, source) DO NOTHING""",
+            reports,
+        )
+    conn.commit()
+    return len(reports)
+
+
+def chargeback_ids(conn: psycopg.Connection[Any], known_at: float | None = None) -> set[int]:
+    """Payments with a chargeback reported at or before `known_at` (simulated seconds); all when None."""
+    rows = conn.execute(
+        "SELECT payment_id FROM labels WHERE source = 'chargeback'"
+        " AND (%s::float8 IS NULL OR reported_at <= %s::float8)",
+        (known_at, known_at),
+    ).fetchall()
+    return {int(r["payment_id"]) for r in rows}
+
+
+def decisions_between(conn: psycopg.Connection[Any], start: float, end: float) -> list[dict[str, Any]]:
+    """Decisions by arrival time in [start, end), oldest first, for the monitor."""
+    return conn.execute(
+        "SELECT * FROM decisions WHERE arrival_time >= %s AND arrival_time < %s ORDER BY arrival_time, payment_id",
+        (start, end),
+    ).fetchall()
 
 
 QUEUE_SQL = """

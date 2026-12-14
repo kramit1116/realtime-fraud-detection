@@ -69,3 +69,16 @@ def test_card_history_is_newest_first_and_stops_at_the_alert(conn: psycopg.Conne
 def test_unknown_status_is_rejected(conn: psycopg.Connection[Any]) -> None:
     with pytest.raises(ValueError):
         db.alert_queue(conn, "bogus")
+
+
+def test_chargebacks_are_idempotent_and_filtered_by_report_time(conn: psycopg.Connection[Any]) -> None:
+    db.upsert_chargebacks(conn, [(1, 100.0), (2, 500.0)])
+    db.upsert_chargebacks(conn, [(1, 100.0), (2, 500.0)])
+    assert db.chargeback_ids(conn) == {1, 2}
+    assert db.chargeback_ids(conn, known_at=200.0) == {1}
+    assert conn.execute("SELECT count(*) AS n FROM labels").fetchone()["n"] == 2  # type: ignore[index]
+
+
+def test_decisions_between_is_half_open(conn: psycopg.Connection[Any]) -> None:
+    db.upsert_decisions(conn, [dec(5), dec(6), dec(7)])
+    assert [r["payment_id"] for r in db.decisions_between(conn, 5.0, 7.0)] == [5, 6]
