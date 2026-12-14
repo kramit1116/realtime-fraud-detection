@@ -52,7 +52,7 @@ def dsn() -> str:
 
 
 def connect(conninfo: str | None = None) -> psycopg.Connection[dict[str, Any]]:
-    return psycopg.connect(conninfo or dsn(), row_factory=dict_row)  # type: ignore[arg-type]
+    return psycopg.connect(conninfo or dsn(), row_factory=dict_row)
 
 
 def init_schema(conn: psycopg.Connection[Any]) -> None:
