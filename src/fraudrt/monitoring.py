@@ -25,6 +25,11 @@ EPS = 1e-4
 BINS = 10
 PSI_WARN = 0.10  # common rule of thumb: below 0.1 stable, 0.1 to 0.25 moderate, above 0.25 large
 PSI_ALARM = 0.25
+# Features that grow with the age of the system, not with fraud: the merchant chargeback rate rises as chargebacks
+# arrive, and the share of new merchants falls as cards build history. A short simulation never reaches a steady
+# state, so these two would alarm forever (PSI above 4 on an unchanged world, see docs/design.md section 10).
+# They are still reported, but left out of `max_psi`.
+HISTORY_FEATURES = ("c_new_merchant_share_7d", "m_chargeback_rate")
 F64 = NDArray[np.float64]
 
 
@@ -85,8 +90,9 @@ def drift_report(ref: Reference, df: pd.DataFrame) -> dict[str, Any]:
         out["psi"][col] = psi(np.asarray(ref.props[col]), c / c.sum())
     c = _counts(df["score"].to_numpy(dtype=np.float64), ref.edges["score"])
     out["score_psi"] = psi(np.asarray(ref.props["score"]), c / c.sum())
-    top = max(out["psi"], key=out["psi"].get)
-    out.update(max_feature=top, max_psi=out["psi"][top], alert_rate=float(df["alert"].mean()))
+    judged = {k: v for k, v in out["psi"].items() if k not in HISTORY_FEATURES}
+    top = max(judged, key=judged.__getitem__)
+    out.update(max_feature=top, max_psi=judged[top], alert_rate=float(df["alert"].mean()))
     return out
 
 
@@ -112,11 +118,16 @@ def matured_metrics(
     base: dict[str, Any] = {"n": len(old), "maturity_days": maturity_days, "label_completeness": completeness}
     y = old["payment_id"].isin(labelled_ids).to_numpy(bool)
     if len(old) == 0 or not y.any():
-        return {**base, "positives": int(y.sum()), "pr_auc": float("nan"), "recall_at_budget": float("nan")}
+        return {**base, "positives": int(y.sum()), "pr_auc": float("nan"), "recall_at_budget": float("nan"),
+                "recall_at_threshold": float("nan")}
     s = old["score"].to_numpy(dtype=np.float64)
     b = ev.at_budget(y, s, budget_rate)
-    return {**base, "positives": int(y.sum()), "pr_auc": ev.pr_auc(y, s), "recall_at_budget": b.recall,
-            "precision_at_budget": b.precision}  # fmt: skip
+    raised = old["alert"].to_numpy(bool)
+    return {
+        **base, "positives": int(y.sum()), "pr_auc": ev.pr_auc(y, s), "recall_at_budget": b.recall,
+        "precision_at_budget": b.precision,
+        "recall_at_threshold": float(np.count_nonzero(raised & y)) / float(np.count_nonzero(y)),
+    }  # fmt: skip
 
 
 def windows(

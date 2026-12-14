@@ -19,8 +19,10 @@ from fraudrt import evaluation as ev
 from fraudrt import rules
 from fraudrt.features import FEATURE_NAMES, replay
 from fraudrt.model import FraudModel, fit_isotonic
+from fraudrt.monitoring import Reference, build_reference
 from fraudrt.simulator import DAY, SimConfig, SimData, drift_schedule, generate
 
+REFERENCE_FILE = "reference.json"
 REVIEW_COST = 5.0
 ALERT_BUDGET_RATE = 0.005  # analysts can review 0.5% of payments
 
@@ -174,8 +176,16 @@ def sim_for(scenario: str, seed: int, days: int, n_customers: int) -> SimConfig:
     raise ValueError(scenario)
 
 
+def reference_for(model: FraudModel, parts: dict[str, pd.DataFrame]) -> Reference:
+    """The distribution the monitor compares against: the validation period (the newest rows the model did not
+    train on), with the model's scores and the alert rate it gives there."""
+    va = parts["valid"].copy()
+    va["score"] = model.predict_proba(va)
+    return build_reference(va, float((va["score"] >= model.threshold).mean()))
+
+
 def run(cfg: SimConfig, spec: SplitSpec, out_dir: Path, scenario: str, mlflow_uri: str | None = None,
-        n_boot: int = 200, register: bool = True) -> dict[str, Any]:  # fmt: skip
+        n_boot: int = 200, register: bool = True, model_dir: Path | None = None) -> dict[str, Any]:  # fmt: skip
     data = generate(cfg)
     df = build_frame(data, spec)
     parts = split(df, spec)
@@ -196,6 +206,9 @@ def run(cfg: SimConfig, spec: SplitSpec, out_dir: Path, scenario: str, mlflow_ur
         "note": "Synthetic data. Metrics use the simulator's true fraud flag; "
         "pr_auc_reported_labels uses the chargebacks reported by the end of the run.",
     }  # fmt: skip
+    if model_dir is not None:
+        model.save(model_dir)
+        reference_for(model, parts).save(model_dir / REFERENCE_FILE)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / f"train_{scenario}.json").write_text(json.dumps(result, indent=2))
     if mlflow_uri is not None:
@@ -215,8 +228,10 @@ def main() -> None:
     ap.add_argument("--label-cut", type=float, default=44.0)
     ap.add_argument("--out", type=Path, default=Path("results"))
     ap.add_argument("--mlflow-uri", default=None)
+    ap.add_argument("--model-dir", type=Path, default=None, help="also write the model files and reference.json here")
     a = ap.parse_args()
-    r = run(sim_for(a.scenario, a.seed, a.days, a.customers), SplitSpec(a.label_cut), a.out, a.scenario, a.mlflow_uri)
+    r = run(sim_for(a.scenario, a.seed, a.days, a.customers), SplitSpec(a.label_cut), a.out, a.scenario, a.mlflow_uri,
+            model_dir=a.model_dir)  # fmt: skip
     print(json.dumps(r["metrics"], indent=2))
 
 
