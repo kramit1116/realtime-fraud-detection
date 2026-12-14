@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from prometheus_client import REGISTRY
 
-from fraudrt.stream import decide
+from fraudrt.scoring import decide
 from tests.helpers import feats, tiny_model
 
 

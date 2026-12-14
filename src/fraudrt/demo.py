@@ -11,8 +11,8 @@ from typing import Any
 
 from fraudrt import db
 from fraudrt import features as F
+from fraudrt.scoring import decide
 from fraudrt.simulator import SimConfig, generate
-from fraudrt.stream import decide
 from fraudrt.training import SplitSpec, build_frame, split, train_model
 
 

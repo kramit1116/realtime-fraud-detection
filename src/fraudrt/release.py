@@ -22,7 +22,7 @@ from scipy.stats import poisson
 
 from fraudrt import monitoring as mon
 from fraudrt.model import FraudModel
-from fraudrt.stream import decide
+from fraudrt.scoring import decide
 
 STEADY, SHADOW, CANARY = "steady", "shadow", "canary"
 CHAMPION_COHORT, CANARY_COHORT = "champion", "canary"

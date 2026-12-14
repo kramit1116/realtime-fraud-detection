@@ -10,7 +10,7 @@ import yaml
 from prometheus_client import CollectorRegistry, generate_latest
 
 from fraudrt.monitor import Gauges
-from fraudrt.stream import ALERTS, DECISIONS, LATE, SCORE_SECONDS  # noqa: F401  (registering the metrics)
+from fraudrt.scoring import ALERTS, DECISIONS, LATE, SCORE_SECONDS  # noqa: F401  (registering the metrics)
 from fraudrt.ui import FEEDBACK, LATENCY  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1] / "deploy"
