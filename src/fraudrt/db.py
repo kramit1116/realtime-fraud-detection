@@ -35,6 +35,29 @@ CREATE TABLE IF NOT EXISTS decisions (
 CREATE INDEX IF NOT EXISTS decisions_alert_idx ON decisions (alert, (score * amount) DESC) WHERE alert;
 CREATE INDEX IF NOT EXISTS decisions_card_idx ON decisions (card_id, event_time DESC);
 
+-- Release columns, added without ALTER TABLE when they already exist (see the note on labels below).
+DO $$
+DECLARE c RECORD;
+BEGIN
+    FOR c IN SELECT * FROM (VALUES ('cohort', 'TEXT'), ('score_ms', 'DOUBLE PRECISION'), ('serve_error', 'BOOLEAN'),
+                                   ('shadow_version', 'TEXT'), ('shadow_score', 'DOUBLE PRECISION')) AS t(name, typ)
+    LOOP
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_name = 'decisions' AND column_name = c.name) THEN
+            EXECUTE format('ALTER TABLE decisions ADD COLUMN %I %s', c.name, c.typ);
+        END IF;
+    END LOOP;
+END $$;
+
+-- Every release step (shadow, canary, promote, rollback), with the reasons.
+CREATE TABLE IF NOT EXISTS release_audit (
+    id        BIGSERIAL PRIMARY KEY,
+    sim_time  DOUBLE PRECISION NOT NULL,
+    action    TEXT NOT NULL,
+    detail    JSONB NOT NULL,
+    at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- One row per payment and source. 'analyst' comes from the review screen, 'chargeback' from the label stream.
 CREATE TABLE IF NOT EXISTS labels (
     payment_id BIGINT NOT NULL,
@@ -71,18 +94,25 @@ def init_schema(conn: psycopg.Connection[Any]) -> None:
 
 UPSERT_DECISION = """
 INSERT INTO decisions (payment_id, card_id, merchant_id, event_time, arrival_time, amount, score, alert, late,
-                       model_version, threshold, features, reasons)
+                       model_version, threshold, features, reasons, cohort, score_ms, serve_error, shadow_version,
+                       shadow_score)
 VALUES (%(payment_id)s, %(card_id)s, %(merchant_id)s, %(event_time)s, %(arrival_time)s, %(amount)s, %(score)s,
-        %(alert)s, %(late)s, %(model_version)s, %(threshold)s, %(features)s, %(reasons)s)
+        %(alert)s, %(late)s, %(model_version)s, %(threshold)s, %(features)s, %(reasons)s, %(cohort)s,
+        %(score_ms)s, %(error)s, %(shadow_version)s, %(shadow_score)s)
 ON CONFLICT (payment_id) DO UPDATE SET
     score = EXCLUDED.score, alert = EXCLUDED.alert, late = EXCLUDED.late, model_version = EXCLUDED.model_version,
-    threshold = EXCLUDED.threshold, features = EXCLUDED.features, reasons = EXCLUDED.reasons
+    threshold = EXCLUDED.threshold, features = EXCLUDED.features, reasons = EXCLUDED.reasons,
+    cohort = EXCLUDED.cohort, score_ms = EXCLUDED.score_ms, serve_error = EXCLUDED.serve_error,
+    shadow_version = EXCLUDED.shadow_version, shadow_score = EXCLUDED.shadow_score
 """
 
 
 def upsert_decisions(conn: psycopg.Connection[Any], decisions: list[dict[str, Any]]) -> int:
     """Store a batch in one transaction. Returns the batch size (rows touched, new or replayed)."""
-    rows = [{**d, "features": Jsonb(d["features"]), "reasons": Jsonb(d.get("reasons", []))} for d in decisions]
+    defaults = {"cohort": None, "score_ms": None, "error": None, "shadow_version": None, "shadow_score": None}
+    rows = [
+        {**defaults, **d, "features": Jsonb(d["features"]), "reasons": Jsonb(d.get("reasons", []))} for d in decisions
+    ]
     with conn.cursor() as cur:
         cur.executemany(UPSERT_DECISION, rows)
     conn.commit()
@@ -174,3 +204,14 @@ def card_history(conn: psycopg.Connection[Any], card_id: int, before: float, lim
 
 def labels_for(conn: psycopg.Connection[Any], payment_id: int) -> list[dict[str, Any]]:
     return conn.execute("SELECT * FROM labels WHERE payment_id = %s ORDER BY source", (payment_id,)).fetchall()
+
+
+def record_audit(conn: psycopg.Connection[Any], sim_time: float, action: str, detail: dict[str, Any]) -> None:
+    conn.execute(
+        "INSERT INTO release_audit (sim_time, action, detail) VALUES (%s, %s, %s)", (sim_time, action, Jsonb(detail))
+    )
+    conn.commit()
+
+
+def audit_trail(conn: psycopg.Connection[Any]) -> list[dict[str, Any]]:
+    return conn.execute("SELECT sim_time, action, detail FROM release_audit ORDER BY id").fetchall()

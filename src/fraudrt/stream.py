@@ -76,6 +76,16 @@ def decide(model: FraudModel, rec: dict[str, Any], feats: dict[str, float], late
     return out
 
 
+def _make_router(model_dir: Path, release_state: Path | None) -> Any:
+    from fraudrt.release import ReleaseState, Router
+
+    if release_state is None:
+        return Router(FraudModel.load(model_dir))
+    if not release_state.exists():
+        ReleaseState(str(model_dir), FraudModel.load(model_dir).version).save(release_state)
+    return Router.from_state(release_state)
+
+
 def build_app(
     broker: str,
     model_dir: Path,
@@ -85,6 +95,7 @@ def build_app(
     exactly_once: bool = True,
     commit_interval: float = 1.0,
     grace: float = F.GRACE_S,
+    release_state: Path | None = None,
 ) -> tuple[Application, Any]:
     topics = topics or Topics()
     app = Application(
@@ -96,7 +107,7 @@ def build_app(
         processing_guarantee="exactly-once" if exactly_once else "at-least-once",
         loglevel="WARNING",
     )
-    model = FraudModel.load(model_dir)
+    router = _make_router(model_dir, release_state)
     events = app.topic(topics.events, key_serializer="str", value_serializer="json")
     decisions = app.topic(topics.decisions, key_serializer="str", value_serializer="json")
     late_topic = app.topic(topics.late, key_serializer="str", value_serializer="json")
@@ -115,7 +126,9 @@ def build_app(
         st = state.get("c", None) or F.new_card_state()
         feats, clate = F.card_step(st, rec, rec["mfeats"], grace)
         state.set("c", st)
-        return decide(model, rec, feats, clate or rec["mlate"])
+        router.reload()  # picks up a promotion or rollback written by the release manager
+        out: dict[str, Any] = router.route(rec, feats, clate or rec["mlate"])
+        return out
 
     sdf = app.dataframe(events)
     sdf = sdf.apply(merchant_stage, stateful=True)
@@ -157,6 +170,7 @@ def main() -> None:
     ap.add_argument("--state-dir", type=Path, default=Path("state"))
     ap.add_argument("--at-least-once", action="store_true", help="comparison mode for the throughput benchmark")
     ap.add_argument("--commit-interval", type=float, default=1.0)
+    ap.add_argument("--release-state", type=Path, default=None, help="JSON file written by the release manager")
     ap.add_argument("--metrics-port", type=int, default=9101, help="Prometheus metrics; 0 turns them off")
     a = ap.parse_args()
     logs.setup()
@@ -165,7 +179,7 @@ def main() -> None:
     wait_for_broker(a.broker)
     run_processor(
         a.broker, a.model_dir, Topics(a.prefix), group=a.group or f"{a.prefix}-processor", state_dir=a.state_dir,
-        exactly_once=not a.at_least_once, commit_interval=a.commit_interval,
+        exactly_once=not a.at_least_once, commit_interval=a.commit_interval, release_state=a.release_state,
     )  # fmt: skip
 
 

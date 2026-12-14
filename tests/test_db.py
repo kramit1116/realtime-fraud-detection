@@ -19,7 +19,7 @@ def conn() -> Iterator[psycopg.Connection[Any]]:
         c = db.connect()
     except psycopg.OperationalError:
         pytest.skip("no Postgres")
-    c.execute("DROP TABLE IF EXISTS labels, decisions")
+    c.execute("DROP TABLE IF EXISTS labels, decisions, release_audit")
     db.init_schema(c)
     yield c
     c.close()
@@ -82,3 +82,13 @@ def test_chargebacks_are_idempotent_and_filtered_by_report_time(conn: psycopg.Co
 def test_decisions_between_is_half_open(conn: psycopg.Connection[Any]) -> None:
     db.upsert_decisions(conn, [dec(5), dec(6), dec(7)])
     assert [r["payment_id"] for r in db.decisions_between(conn, 5.0, 7.0)] == [5, 6]
+
+
+def test_release_columns_and_audit_trail_roundtrip(conn: psycopg.Connection[Any]) -> None:
+    extra = {"cohort": "canary", "score_ms": 1.5, "error": False, "shadow_version": "v3", "shadow_score": 0.2}
+    db.upsert_decisions(conn, [dec(1, **extra)])
+    row = db.get_alert(conn, 1)
+    assert row is not None and row["cohort"] == "canary" and row["shadow_version"] == "v3"
+    db.record_audit(conn, 10.0, "rollback", {"version": "v3", "reasons": ["alert rate"]})
+    assert db.audit_trail(conn)[0]["detail"]["reasons"] == ["alert rate"]
+    db.init_schema(conn)  # running the schema again on an existing database changes nothing
