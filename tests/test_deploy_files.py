@@ -1,0 +1,48 @@
+"""The dashboard only references metrics that the code really exports, and provisioning files parse."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import yaml
+from prometheus_client import CollectorRegistry, generate_latest
+
+from fraudrt.monitor import Gauges
+from fraudrt.stream import ALERTS, DECISIONS, LATE, SCORE_SECONDS  # noqa: F401  (registering the metrics)
+from fraudrt.ui import FEEDBACK, LATENCY  # noqa: F401
+
+ROOT = Path(__file__).resolve().parents[1] / "deploy"
+
+
+def exported_names() -> set[str]:
+    from prometheus_client import REGISTRY
+
+    reg = CollectorRegistry()
+    Gauges(reg)
+    text = generate_latest(REGISTRY).decode() + generate_latest(reg).decode()
+    names = set(re.findall(r"^# TYPE (\S+) ", text, flags=re.M))
+    return names | {n + s for n in names for s in ("_bucket", "_count", "_sum", "_total")}
+
+
+def test_dashboard_metrics_exist() -> None:
+    dash = json.loads((ROOT / "grafana/dashboards/fraud.json").read_text())
+    have = exported_names()
+    used: set[str] = set()
+    for p in dash["panels"]:
+        for t in p["targets"]:
+            used |= set(re.findall(r"\b((?:fraud|ui)_[a-z0-9_]+)", t["expr"]))
+    assert used, "dashboard has no queries"
+    assert used <= have, f"unknown metrics: {sorted(used - have)}"
+
+
+def test_provisioning_files_parse_and_point_at_the_same_datasource() -> None:
+    ds = yaml.safe_load((ROOT / "grafana/provisioning/datasources/prometheus.yml").read_text())
+    dash = json.loads((ROOT / "grafana/dashboards/fraud.json").read_text())
+    uid = ds["datasources"][0]["uid"]
+    assert all(p["datasource"]["uid"] == uid for p in dash["panels"])
+    prov = yaml.safe_load((ROOT / "grafana/provisioning/dashboards/fraud.yml").read_text())
+    assert prov["providers"][0]["options"]["path"] == "/var/lib/grafana/dashboards"
+    prom = yaml.safe_load((ROOT / "prometheus.yml").read_text())
+    assert {j["job_name"] for j in prom["scrape_configs"]} == {"processor", "monitor", "ui"}
