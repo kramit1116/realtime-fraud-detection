@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+mlruns/
+mlflow.db
+*.egg-info/
+.env
+data/
+*.lgb
+*.pkl
