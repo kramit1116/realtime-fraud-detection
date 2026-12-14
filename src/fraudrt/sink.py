@@ -29,9 +29,28 @@ def make_consumer(broker: str, topic: str, group: str) -> Consumer:
     return c
 
 
+def _parse(m: Any) -> dict[str, Any] | None:
+    """The message as a dict, or None for a message that is not a JSON object (logged, then skipped).
+
+    One poison message must not stop the sink: on restart it would be read again and stop it again."""
+    try:
+        rec = json.loads(m.value() or b"{}")
+    except (ValueError, UnicodeDecodeError) as exc:
+        rec = None
+        reason = f"{type(exc).__name__}: {exc}"
+    else:
+        reason = "not a JSON object"
+    if not isinstance(rec, dict):
+        log.warning(json.dumps({"event": "bad_message", "topic": m.topic(), "partition": m.partition(),
+                                "offset": m.offset(), "reason": reason}))  # fmt: skip
+        return None
+    return rec
+
+
 def drain(consumer: Consumer, conn: Any, batch_size: int = 500, max_wait_s: float = 1.0) -> int:
     """Read one batch, store it, then commit offsets. Returns the number of decisions stored."""
     batch: list[dict[str, Any]] = []
+    skipped = 0
     deadline = time.time() + max_wait_s
     while len(batch) < batch_size and time.time() < deadline:
         m = consumer.poll(0.2)
@@ -40,13 +59,19 @@ def drain(consumer: Consumer, conn: Any, batch_size: int = 500, max_wait_s: floa
         if m.error():
             log.warning(json.dumps({"event": "kafka_error", "error": str(m.error())}))
             continue
-        batch.append(json.loads(m.value() or b"{}"))
+        rec = _parse(m)
+        if rec is not None:
+            batch.append(rec)
+        else:
+            skipped += 1
     if not batch:
-        return 0
+        if skipped:  # only bad messages: commit past them, or the next start reads them again
+            consumer.commit(asynchronous=False)
+        return skipped
     n = db.upsert_decisions(conn, batch)
     consumer.commit(asynchronous=False)
-    log.info(json.dumps({"event": "batch_stored", "n": n}))
-    return n
+    log.info(json.dumps({"event": "batch_stored", "n": n, "skipped": skipped}))
+    return n + skipped
 
 
 def drain_labels(consumer: Consumer, conn: Any, batch_size: int = 2000, max_wait_s: float = 0.5) -> int:
@@ -59,8 +84,8 @@ def drain_labels(consumer: Consumer, conn: Any, batch_size: int = 2000, max_wait
         if m is None or m.error():
             continue
         seen += 1
-        rec = json.loads(m.value() or b"{}")
-        if rec.get("kind") == "label":
+        rec = _parse(m)
+        if rec is not None and rec.get("kind") == "label":
             reports.append((int(rec["payment_id"]), float(rec["report_time"])))
     if not seen:
         return 0
