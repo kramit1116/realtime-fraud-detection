@@ -18,8 +18,10 @@ performance on real card data.
   against the offline replay.
 - **Exactly-once effects.** Quix Streams with Kafka transactions, and an idempotent Postgres sink. A test kills the
   processor with `kill -9` and checks that every payment still has exactly one decision.
-- **Model.** LightGBM against a hand-tuned rules baseline, isotonic calibration, a threshold chosen by cost, MLflow
-  tracking and registry. Labels are chargebacks, which arrive days late; training only uses labels known at the cut-off.
+- **Model.** LightGBM against a rules baseline whose thresholds are tuned on the training period, isotonic calibration, a
+  probability threshold chosen by cost under an alert budget, MLflow tracking and registry (the trainer in the compose
+  stack logs to it and registers the first model as `champion`; the processor loads the model files from a shared
+  volume). Labels are chargebacks, which arrive days late; training only uses labels known at the cut-off.
 - **Operations.** Drift and delayed-label monitoring, a retrain trigger, shadow and canary releases with guards that
   need no labels, automatic rollback, an audit trail. Prometheus, a provisioned Grafana dashboard, JSON logs, health
   endpoints.
@@ -30,6 +32,8 @@ performance on real card data.
 
 ```
 docker compose up --build        # Kafka, Postgres, MLflow, trainer, simulator, processor, sink, UI, monitor, Prometheus, Grafana
+# Safe to stop and start again: the simulator only publishes what the topic does not hold, and the sink keeps the
+# first decision stored for each payment. To start from nothing: docker compose down -v
 ```
 
 | What | Where |
@@ -83,14 +87,33 @@ unless stated. Intervals are 95% cluster bootstrap by card.
 
 ### Model against the rules baseline (`results/train_baseline.json`, 84,738 test payments, 697 fraud, time-split)
 
-| | PR-AUC | Recall at 0.5% alert budget | Precision at that budget | Loss, USD (missed fraud + 5 USD per alert) |
-|---|---|---|---|---|
-| Rules | 0.19 (0.14 to 0.23) | 0.19 | 0.32 | 46,888 |
-| LightGBM, calibrated | 0.81 (0.76 to 0.85) | 0.59 (0.51 to 0.65) | 0.97 | 24,806 |
+| | PR-AUC | Recall at 0.5% alert budget | Precision at that budget | Alerts | Loss, USD (missed fraud + 5 USD per alert) |
+|---|---|---|---|---|---|
+| Rules (thresholds tuned on the training period) | 0.19 (0.14 to 0.23) | 0.19 | 0.32 | 815 | 46,888 (38,262 to 56,872) |
+| LightGBM, calibrated, probability threshold (deployed) | 0.81 (0.76 to 0.85) | 0.59 (0.51 to 0.65) | 0.97 | 649 | 24,806 (19,764 to 31,662) |
 
 Money saved against the rules on the test period: 22,082 USD (17,135 to 27,316). With no alerts at all the loss would
 be 97,324 USD. These metrics use the simulator's true fraud flag; scored only against chargebacks that had been reported
 by the end of the run, the model's PR-AUC is 0.70, because about 10% of simulated fraud is never reported.
+
+**The alert rule ignores the amount, and that has a cost.** The deployed decision is one probability threshold (chosen
+on a validation period to minimise loss, and held to a 0.5% alert budget), so a 2 USD and a 2,000 USD payment with the
+same score are treated alike. The same model with an amount-aware rule (alert when probability times amount is at
+least the 5 USD review cost; `evaluation.expected_cost_alerts`) gives, on the same test period:
+
+| Rule on the same scores | Alerts | Fraud caught (USD) | Loss, USD |
+|---|---|---|---|
+| Probability threshold (deployed) | 649 | 75,763 | 24,806 (19,764 to 31,662) |
+| Amount-aware, same alert budget (0.5% of payments) | 423 | 77,199 | 22,240 (17,628 to 27,456) |
+| Amount-aware, no budget | 1,254 | 90,031 | 13,563 (11,257 to 15,647) |
+
+Under the same budget the amount-aware rule uses fewer alerts and loses a little less, but the intervals overlap, so
+this test does not show a difference. Without a budget the loss is nearly halved, at about twice the alerts of the
+deployed rule, so the saving depends on analyst capacity, which the money metric does not price. I kept the threshold
+rule because it is the one the monitoring, the release guards and the screenshots were built on; switching is a small
+change in `scoring.decide`, and these numbers are the reason to consider it. A cheap alert can also be worth raising
+for card testing (blocking the card protects later, larger payments); the metric above does not count that, and I
+have not measured it.
 
 ### Throughput and latency (`results/bench_stream_2026-12-14_*.json`)
 
@@ -159,7 +182,10 @@ rollback, and the full scenario on a smaller world (`tests/test_monitoring*.py`,
 - One broker, one processor, one partition for the merchant stage. Not a bank's volume.
 - Retraining is triggered and run in the scenario; in the compose stack nothing starts a retrain automatically yet. The
   pieces (`release.py`, the state file the processor polls, the registry aliases) are there, the scheduler is not.
-- No authentication on the UI or the metrics endpoints; they are for a trusted network.
+- No authentication on the UI or the metrics endpoints, and the feedback form has no CSRF protection; they are for a
+  trusted network only.
+- Reasons in the UI come from the largest positive contributions of the model and are worded by whether the value is
+  above or below the training median, with the value shown. They explain the model, not the fraud.
 - The compose stack was run by CI, not by hand on a laptop, and its smoke check looks for stored decisions, alerts and healthy services, not for correct values.
 
 ## Layout
