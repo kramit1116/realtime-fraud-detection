@@ -19,7 +19,7 @@ def test_run_is_registered_with_challenger_alias(tracked):
     uri, res, _ = tracked
     assert res["mlflow"]["version"] == 1
     assert registry.alias_version(uri, registry.CHALLENGER) == 1
-    assert registry.alias_version(uri, registry.CHAMPION) is None
+    assert registry.alias_version(uri, registry.CHAMPION) == 1  # first model becomes champion
 
 
 def test_promote_by_alias_and_reload_gives_same_scores(tracked):

@@ -67,6 +67,9 @@ def log_and_register(
         if alias:
             client.set_registered_model_alias(MODEL_NAME, alias, str(latest))
         out["version"] = latest
+        if alias_version(tracking_uri, CHAMPION) is None:  # the very first model has nothing to be tested against
+            client.set_registered_model_alias(MODEL_NAME, CHAMPION, str(latest))
+            out["became_champion"] = True
     return out
 
 
