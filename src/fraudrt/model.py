@@ -74,7 +74,7 @@ def fit_isotonic(raw: FloatArray, y: FloatArray) -> tuple[list[float], list[floa
 # A feature can push the score up from either end (a tiny amount is card testing, a huge one is theft), so the
 # sentence follows the value, not just the feature name.
 REASONS: dict[str, tuple[str, str]] = {
-    "amount": ("unusually large amount", "unusually small amount (card-testing size)"),
+    "amount": ("unusually large amount", "unusually small amount, the size used in card testing"),
     "category": ("merchant category", "merchant category"),
     "hour_local": ("unusual hour of day", "unusual hour of day"),
     "dist_home_km": ("far from the cardholder's home", "unusually close to the cardholder's home"),
