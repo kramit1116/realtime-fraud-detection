@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "pandas-stubs", "pyyaml>=6", "types-pyyaml"]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "pandas-stubs", "pyyaml>=6", "types-pyyaml", "matplotlib>=3.8"]
 
 [build-system]
 requires = ["setuptools>=68"]
