@@ -1,0 +1,71 @@
+"""Postgres storage tests. Skipped when no Postgres answers at FRAUD_DSN (default localhost)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import Any
+
+import psycopg
+import pytest
+
+from fraudrt import db
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture()
+def conn() -> Iterator[psycopg.Connection[Any]]:
+    try:
+        c = db.connect()
+    except psycopg.OperationalError:
+        pytest.skip("no Postgres")
+    c.execute("DROP TABLE IF EXISTS labels, decisions")
+    db.init_schema(c)
+    yield c
+    c.close()
+
+
+def dec(pid: int, score: float = 0.9, amount: float = 100.0, alert: bool = True, **kw: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "payment_id": pid, "card_id": 1, "merchant_id": 2, "event_time": float(pid), "arrival_time": float(pid),
+        "amount": amount, "score": score, "alert": alert, "late": False, "model_version": "v1", "threshold": 0.5,
+        "features": {"amount": amount, "c_speed_kmh": None}, "reasons": ["unusually large amount"],
+    }  # fmt: skip
+    return {**base, **kw}
+
+
+def test_replay_does_not_duplicate(conn: psycopg.Connection[Any]) -> None:
+    batch = [dec(1), dec(2), dec(3, alert=False, score=0.1)]
+    db.upsert_decisions(conn, batch)
+    db.upsert_decisions(conn, batch)
+    assert conn.execute("SELECT count(*) AS n FROM decisions").fetchone()["n"] == 3  # type: ignore[index]
+    assert len(db.alert_queue(conn)) == 2
+
+
+def test_queue_sorted_by_expected_loss(conn: psycopg.Connection[Any]) -> None:
+    db.upsert_decisions(conn, [dec(1, 0.9, 100), dec(2, 0.6, 1000), dec(3, 0.99, 10)])
+    assert [r["payment_id"] for r in db.alert_queue(conn)] == [2, 1, 3]
+    assert [r["payment_id"] for r in db.alert_queue(conn, min_score=0.8)] == [1, 3]
+
+
+def test_feedback_moves_alert_out_of_open_queue_and_keeps_chargebacks_apart(conn: psycopg.Connection[Any]) -> None:
+    db.upsert_decisions(conn, [dec(1), dec(2)])
+    db.record_label(conn, 1, "analyst", True, "looks stolen")
+    assert [r["payment_id"] for r in db.alert_queue(conn, "open")] == [2]
+    assert [r["payment_id"] for r in db.alert_queue(conn, "reviewed")] == [1]
+    assert len(db.alert_queue(conn, "all")) == 2
+    db.record_label(conn, 1, "chargeback", False)
+    sources = {r["source"]: r["is_fraud"] for r in db.labels_for(conn, 1)}
+    assert sources == {"analyst": True, "chargeback": False}
+    db.record_label(conn, 1, "analyst", False, "changed my mind")
+    assert {r["source"]: r["is_fraud"] for r in db.labels_for(conn, 1)}["analyst"] is False
+
+
+def test_card_history_is_newest_first_and_stops_at_the_alert(conn: psycopg.Connection[Any]) -> None:
+    db.upsert_decisions(conn, [dec(i) for i in range(1, 6)])
+    assert [r["payment_id"] for r in db.card_history(conn, 1, before=4.0, limit=3)] == [4, 3, 2]
+
+
+def test_unknown_status_is_rejected(conn: psycopg.Connection[Any]) -> None:
+    with pytest.raises(ValueError):
+        db.alert_queue(conn, "bogus")
