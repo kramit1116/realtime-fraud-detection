@@ -144,6 +144,16 @@ card's recent history, the top reasons and the score; buttons "fraud" and "not f
 written as an early label (marked as analyst label, kept separate from chargebacks so the two can be compared).
 Server-rendered with Jinja and HTMX, keyboard usable, with empty, loading and error states.
 
+### 3.2.1 Decision made in M2: one ordered ingress log
+
+A multi-partition merchant repartition cannot give the same feature values on every run: messages from
+different partitions interleave differently each time, and late/not-late depends on that order. So the
+ingress topic `events` has a single partition and carries payments and chargeback reports together in the
+order the simulator produced them (payments at arrival time, labels at report time, a payment before a label on
+a tie). Stage 1 (merchant features) reads it in that order; stage 2 (card features, scoring) is keyed by card and
+may have several partitions, because per-card order is preserved by the key. The cost: stage 1 does not scale
+out. Sharding it needs an ordered merge, which is out of scope and said so in the README.
+
 ## 4. Choices and rejected options
 
 | Decision | Chosen | Rejected and why |
