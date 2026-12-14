@@ -34,7 +34,7 @@ testpaths = ["tests"]
 markers = ["integration: needs Kafka or Postgres (skipped when unavailable)"]
 
 [tool.ruff]
-line-length = 100
+line-length = 120
 src = ["src", "tests"]
 
 [tool.ruff.lint]
