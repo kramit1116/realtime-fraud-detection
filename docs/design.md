@@ -218,4 +218,15 @@ repartition costs; what results on synthetic data can and cannot show.
 
 ## 10. What failed
 
-Nothing yet.
+- **PSI on a short simulation.** The first drift test compared the validation period with a later period of the same
+  world and got PSI above 4 for `m_chargeback_rate` and 0.78 for `c_new_merchant_share_7d`. Both are history-length
+  features: merchants collect chargebacks and cards collect merchants as the run ages, so they never reach a steady
+  state in 40 to 60 simulated days. They are still reported, but `monitoring.HISTORY_FEATURES` leaves them out of
+  `max_psi`, the number that alarms.
+- **PSI does not see this drift.** With the planned change (card testing stops, account takeover rises) feature PSI
+  stays below 0.01 and score PSI below 0.03: fraud is under 1% of payments, so it hardly moves any distribution. What
+  does move is the alert rate (0.0073 in the reference, about 0.0029 afterwards, `tests/test_monitoring_sim.py`) and,
+  once chargebacks mature, recall at the threshold. So the retraining trigger uses the alert rate and the matured recall
+  first, and PSI is an early warning for changes in the payment mix, not for fraud tactics.
+- **An ALTER TABLE blocked the sink.** `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` takes a table lock even when it does
+  nothing, and waited for an open read transaction. The schema script now checks `information_schema` first.
