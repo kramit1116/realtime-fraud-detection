@@ -30,6 +30,11 @@ class FraudModel:
     def raw(self, x: pd.DataFrame) -> FloatArray:
         return np.asarray(self.booster.predict(x[FEATURE_NAMES]), dtype=np.float64)
 
+    def score_row(self, feats: dict[str, float]) -> float:
+        """Calibrated probability for one feature dict (the serving path; avoids building a DataFrame)."""
+        x = np.array([[feats[n] for n in FEATURE_NAMES]], dtype=np.float64)
+        return float(self.calibrate(np.asarray(self.booster.predict(x), dtype=np.float64))[0])
+
     def calibrate(self, raw: FloatArray) -> FloatArray:
         return np.interp(raw, self.calib_x, self.calib_y)
 
