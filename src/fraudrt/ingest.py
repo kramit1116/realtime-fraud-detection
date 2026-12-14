@@ -29,8 +29,37 @@ def ensure_topics(broker: str, topics: Topics, partitions: int = 1) -> None:
     admin = AdminClient({"bootstrap.servers": broker})
     existing = set(admin.list_topics(timeout=10).topics)
     wanted = [t for t in (topics.events, topics.decisions, topics.late) if t not in existing]
+    if not wanted:  # a second start: the topics are there already
+        return
     for fut in admin.create_topics([NewTopic(t, partitions if t != topics.events else 1, 1) for t in wanted]).values():
         fut.result()
+
+
+def topic_end_offset(broker: str, topic: str) -> int:
+    """Number of records ever written to the (single-partition) topic, 0 when it does not exist yet."""
+    from confluent_kafka import Consumer, TopicPartition
+
+    c = Consumer({"bootstrap.servers": broker, "group.id": "fraud-ingest-probe", "enable.auto.commit": False})
+    try:
+        return int(c.get_watermark_offsets(TopicPartition(topic, 0), timeout=10)[1])
+    except Exception:
+        return 0
+    finally:
+        c.close()
+
+
+def plan_start(existing: int, total: int) -> int:
+    """Where to resume publishing a log of `total` records when the topic already holds `existing`.
+
+    Publishing is idempotent across restarts: a repeat `docker compose up` would otherwise send the whole log
+    a second time, and every payment would be scored again as a late replay of itself.
+    """
+    if existing > total:
+        raise ValueError(
+            f"the topic already holds {existing} records but this log has {total}; it was filled by a different "
+            "run. Start from empty topics (`docker compose down -v`) or use another --prefix."
+        )
+    return existing
 
 
 def publish(broker: str, topics: Topics, log: list[dict[str, Any]], start: int = 0, stop: int | None = None) -> int:
@@ -58,7 +87,12 @@ def main() -> None:
     data: SimData = generate(sim_for(a.scenario, a.seed, a.days, a.customers))
     topics = Topics(a.prefix)
     ensure_topics(a.broker, topics)
-    print(publish(a.broker, topics, build_log(data)), "records published")
+    log = build_log(data)
+    start = plan_start(topic_end_offset(a.broker, topics.events), len(log))
+    if start == len(log):
+        print(f"topic {topics.events} already holds all {len(log)} records; nothing to publish")
+        return
+    print(publish(a.broker, topics, log, start=start), f"records published (resumed at {start})")
 
 
 if __name__ == "__main__":
