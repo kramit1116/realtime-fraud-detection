@@ -8,7 +8,6 @@ import uuid
 import numpy as np
 import pandas as pd
 import pytest
-from tests.kafka_helpers import BROKER, broker_up, read_topic, start_processor
 
 from fraudrt import features as F
 from fraudrt.ingest import ensure_topics, publish
@@ -16,6 +15,7 @@ from fraudrt.model import FraudModel
 from fraudrt.simulator import SimConfig, generate
 from fraudrt.stream import Topics
 from fraudrt.training import SplitSpec, build_frame, split, train_model
+from tests.kafka_helpers import BROKER, broker_up, read_topic, start_processor
 
 pytestmark = pytest.mark.integration
 if not broker_up():
