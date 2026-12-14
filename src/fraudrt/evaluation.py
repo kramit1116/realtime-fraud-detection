@@ -60,6 +60,26 @@ def money(y: B, amount: F64, alert: B, review_cost: float, w: F64 | None = None)
     return {"missed_fraud": missed, "caught_fraud": caught, "review_cost": reviews, "loss": missed + reviews}
 
 
+def expected_cost_alerts(p: F64, amount: F64, review_cost: float, max_alert_rate: float | None = None) -> B:
+    """Alert when the expected loss from not alerting (probability times amount) exceeds the review cost.
+
+    With a calibrated probability this is the loss-minimising rule payment by payment, so it alerts on a
+    large amount at a low score and skips a tiny amount at a high one. The deployed rule is a single
+    probability threshold; this one is reported next to it (`training.evaluate`).
+
+    `max_alert_rate` caps the share of payments alerted (analyst capacity): only the largest expected losses
+    inside the cap are kept, which is the fair comparison with a threshold that was fitted under the same cap.
+    """
+    expected = p * amount
+    alert = np.asarray(expected >= review_cost, dtype=bool)
+    if max_alert_rate is not None:
+        k = int(max_alert_rate * len(p))
+        if alert.sum() > k:
+            cut = np.sort(expected)[::-1][k - 1] if k > 0 else np.inf
+            alert &= expected >= cut
+    return alert
+
+
 def cost_threshold(
     y: B, amount: F64, p: F64, review_cost: float, max_alert_rate: float | None = None
 ) -> tuple[float, float]:

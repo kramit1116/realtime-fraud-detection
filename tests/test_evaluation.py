@@ -62,3 +62,41 @@ def test_cluster_bootstrap_interval_contains_estimate():
     s = rng.random(3000) + 0.5 * y
     lo, hi = E.cluster_bootstrap(groups, lambda w: E.pr_auc(y, s, w), n=60)
     assert lo < E.pr_auc(y, s) < hi
+
+
+def test_expected_cost_rule_is_amount_aware_and_minimises_loss_for_calibrated_scores():
+    """Finding 4 of review 1: the alert decision can depend on the amount."""
+    import numpy as np
+
+    from fraudrt import evaluation as ev
+
+    p = np.array([0.30, 0.30, 0.02, 0.02, 0.90])
+    amount = np.array([2.0, 400.0, 2000.0, 20.0, 3.0])
+    got = ev.expected_cost_alerts(p, amount, 5.0)
+    assert got.tolist() == [False, True, True, False, False]  # 0.9 x 3 USD is not worth a 5 USD review
+    # on calibrated scores it beats a single probability threshold in expected loss
+    rng = np.random.default_rng(0)
+    n = 200_000
+    prob = rng.beta(0.3, 8, n)
+    amt = rng.lognormal(3.5, 1.2, n)
+    y = rng.random(n) < prob
+    rule = ev.money(y, amt, ev.expected_cost_alerts(prob, amt, 5.0), 5.0)["loss"]
+    thr, _ = ev.cost_threshold(y, amt, prob, 5.0)
+    assert rule <= ev.money(y, amt, prob >= thr, 5.0)["loss"]
+
+
+def test_expected_cost_rule_respects_an_alert_budget():
+    import numpy as np
+
+    from fraudrt import evaluation as ev
+
+    rng = np.random.default_rng(1)
+    p = rng.beta(0.5, 6, 10_000)
+    amount = rng.lognormal(3.5, 1.2, 10_000)
+    free = ev.expected_cost_alerts(p, amount, 5.0)
+    capped = ev.expected_cost_alerts(p, amount, 5.0, max_alert_rate=0.005)
+    assert free.sum() > 50 and capped.sum() <= 50 and capped.sum() >= 49
+    assert not (capped & ~free).any()  # a subset of the unconstrained alerts
+    assert (
+        amount[capped].min() * p[capped].min() >= 0 and (p * amount)[capped].min() >= (p * amount)[free & ~capped].max()
+    )

@@ -109,7 +109,16 @@ def evaluate(parts: dict[str, pd.DataFrame], model: FraudModel, rule_params: rul
     amt = te["amount"].to_numpy()
     cards = te["card_id"].to_numpy()
     scores = {"lightgbm": model.predict_proba(te), "rules": rules.rule_score(te, rule_params)}
-    alerts = {"lightgbm": scores["lightgbm"] >= model.threshold, "rules": rules.rule_alerts(te, rule_params)}
+    scores["lightgbm_expected_cost"] = scores["lightgbm_expected_cost_budget"] = scores["lightgbm"]
+    alerts = {
+        "lightgbm": scores["lightgbm"] >= model.threshold,
+        "rules": rules.rule_alerts(te, rule_params),
+        # same model, amount-aware decision: alert when probability x amount >= review cost
+        "lightgbm_expected_cost": ev.expected_cost_alerts(scores["lightgbm"], amt, review_cost),
+        "lightgbm_expected_cost_budget": ev.expected_cost_alerts(
+            scores["lightgbm"], amt, review_cost, ALERT_BUDGET_RATE
+        ),
+    }
     out: dict[str, Any] = {"n_test": len(te), "n_fraud": int(y.sum()), "fraud_rate": float(y.mean())}
 
     def stats(name: str, w: Any) -> dict[str, float]:
@@ -126,7 +135,7 @@ def evaluate(parts: dict[str, pd.DataFrame], model: FraudModel, rule_params: rul
             "alerts": n_alerts,
         }
 
-    for name in ("lightgbm", "rules"):
+    for name in ("lightgbm", "rules", "lightgbm_expected_cost", "lightgbm_expected_cost_budget"):
         res = stats(name, None)
         res["pr_auc_reported_labels"] = ev.pr_auc(y_rep, scores[name])
         for key in ("pr_auc", "recall_at_budget", "loss"):
