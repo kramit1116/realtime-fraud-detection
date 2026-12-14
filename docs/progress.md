@@ -21,7 +21,7 @@
 - 6, 7, 8, 9: poison messages skipped, monitor loop survives any error, 503 page when the database is down, README wording.
 
 ## Next
-- Re-run CI on `claude/ci` once at the end of the fix stage (compose cannot be run in the session).
+- CI on claude/ci: green after the fix round (run 49418120003: checks, compose with MLflow alias and second-start check). Three pushes used on 2026-12-14.
 - Wire a scheduler that starts a retrain from the trigger in the compose stack (only the scenario does it today).
 - Chargeback labels reach Postgres; the UI does not show them yet.
 
