@@ -102,22 +102,24 @@ def latency(model_dir: Path, log: list[dict[str, Any]], rate: float, seconds: fl
             for i, rec in enumerate(todo):
                 target = start + i / rate
                 while time.time() < target:
-                    m = c.poll(0.0)
-                    if m is not None and not m.error():
-                        d = json.loads(m.value())
-                        if d["payment_id"] in sent:
-                            lat.append(time.time() - sent.pop(d["payment_id"]))
+                    now = time.time()
+                    for m in c.consume(num_messages=500, timeout=0.001):
+                        if not m.error():
+                            d = json.loads(m.value())
+                            if d["payment_id"] in sent:
+                                lat.append(now - sent.pop(d["payment_id"]))
                 sent[int(rec["payment_id"])] = time.time()
                 p.produce(topics.events, key=str(rec["merchant_id"]), value=json.dumps(jsonable(rec)))
                 p.poll(0)
             p.flush()
             drain_end = time.time() + 30
             while sent and time.time() < drain_end:
-                m = c.poll(0.2)
-                if m is not None and not m.error():
-                    d = json.loads(m.value())
-                    if d["payment_id"] in sent:
-                        lat.append(time.time() - sent.pop(d["payment_id"]))
+                now = time.time()
+                for m in c.consume(num_messages=500, timeout=0.2):
+                    if not m.error():
+                        d = json.loads(m.value())
+                        if d["payment_id"] in sent:
+                            lat.append(now - sent.pop(d["payment_id"]))
         finally:
             proc.terminate()
             proc.wait(timeout=30)
@@ -135,6 +137,7 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=Path("results"))
     ap.add_argument("--rate", type=float, default=300.0)
     ap.add_argument("--seconds", type=float, default=30.0)
+    ap.add_argument("--only", choices=["throughput", "latency"], default=None)
     a = ap.parse_args()
     cfg = SimConfig(seed=5, n_customers=a.customers, days=a.days)
     data = generate(cfg)
@@ -152,13 +155,17 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         model.save(Path(tmp) / "m")
         for eo, commit in ((True, 1.0), (True, 0.2), (False, 1.0)):
+            if a.only == "latency":
+                break
             out["throughput"].append(throughput(Path(tmp) / "m", log, eo, commit))
             print(out["throughput"][-1], flush=True)
         for eo, commit in ((True, 1.0), (True, 0.2), (False, 1.0)):
+            if a.only == "throughput":
+                break
             out["latency"].append(latency(Path(tmp) / "m", log, a.rate, a.seconds, eo, commit))
             print(out["latency"][-1], flush=True)
     a.out.mkdir(exist_ok=True)
-    (a.out / f"bench_stream_{out['date']}.json").write_text(json.dumps(out, indent=2))
+    (a.out / f"bench_stream_{out['date']}{'_' + a.only if a.only else ''}.json").write_text(json.dumps(out, indent=2))
 
 
 if __name__ == "__main__":

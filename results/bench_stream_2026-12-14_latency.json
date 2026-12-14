@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-14",
+  "commit": "0bc5a6b",
+  "hardware": "x86_64, Linux-6.18.44-fc-v1607-x86_64-with-glibc2.39, 4 vCPU, shared with Kafka",
+  "note": "Synthetic data; broker, processor and load generator share one machine; one processor, one partition.",
+  "throughput": [],
+  "latency": [
+    {
+      "exactly_once": true,
+      "commit_interval_s": 1.0,
+      "target_rate_per_s": 300.0,
+      "sent": 9000,
+      "received": 9000,
+      "max_ms": 1535.5,
+      "p50_ms": 529.6,
+      "p95_ms": 995.2,
+      "p99_ms": 1235.7
+    },
+    {
+      "exactly_once": true,
+      "commit_interval_s": 0.2,
+      "target_rate_per_s": 300.0,
+      "sent": 9000,
+      "received": 9000,
+      "max_ms": 1058.6,
+      "p50_ms": 114.4,
+      "p95_ms": 209.1,
+      "p99_ms": 219.1
+    },
+    {
+      "exactly_once": false,
+      "commit_interval_s": 1.0,
+      "target_rate_per_s": 300.0,
+      "sent": 9000,
+      "received": 9000,
+      "max_ms": 96.6,
+      "p50_ms": 5.6,
+      "p95_ms": 11.0,
+      "p99_ms": 48.9
+    }
+  ]
+}

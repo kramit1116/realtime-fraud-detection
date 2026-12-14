@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-14",
+  "commit": "0bc5a6b",
+  "hardware": "x86_64, Linux-6.18.44-fc-v1607-x86_64-with-glibc2.39",
+  "n": 5000,
+  "all": {
+    "p50_ms": 0.039,
+    "p95_ms": 0.079,
+    "p99_ms": 0.184
+  },
+  "alerts_with_reasons": {
+    "n": 36,
+    "p50_ms": 2.569,
+    "p95_ms": 3.08,
+    "p99_ms": 3.111
+  },
+  "no_alert": {
+    "n": 4964,
+    "p50_ms": 0.039,
+    "p95_ms": 0.077,
+    "p99_ms": 0.128
+  },
+  "note": "In-process, single thread, one payment at a time: LightGBM predict and calibration, plus per-feature contributions for alerts."
+}
