@@ -11,8 +11,9 @@ from confluent_kafka import Producer
 from confluent_kafka.admin import AdminClient, NewTopic  # type: ignore[attr-defined]
 
 from fraudrt.features import build_log
-from fraudrt.simulator import SimConfig, SimData, generate
+from fraudrt.simulator import SimData, generate
 from fraudrt.stream import Topics
+from fraudrt.training import sim_for
 
 
 def jsonable(rec: dict[str, Any]) -> dict[str, Any]:
@@ -52,8 +53,9 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--customers", type=int, default=2000)
     ap.add_argument("--days", type=int, default=60)
+    ap.add_argument("--scenario", choices=["baseline", "drift"], default="drift")
     a = ap.parse_args()
-    data: SimData = generate(SimConfig(seed=a.seed, n_customers=a.customers, days=a.days))
+    data: SimData = generate(sim_for(a.scenario, a.seed, a.days, a.customers))
     topics = Topics(a.prefix)
     ensure_topics(a.broker, topics)
     print(publish(a.broker, topics, build_log(data)), "records published")
