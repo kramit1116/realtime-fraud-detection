@@ -18,6 +18,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from scipy.stats import poisson
 
 from fraudrt import monitoring as mon
 from fraudrt.model import FraudModel
@@ -129,6 +130,20 @@ class Guards:
     max_score_psi: float = mon.PSI_ALARM
 
 
+def alert_rate_breach(alerts: int, n: int, ref_rate: float, band: tuple[float, float], p: float = 1e-3) -> str | None:
+    """Say why `alerts` out of `n` payments is outside the band, or None.
+
+    A canary sees few payments, so a rate outside the band can be chance (with 700 payments and a 0.3% alert rate
+    the expected count is about 2). A breach needs the count to be unlikely (below `p`) under the band's edge.
+    """
+    lo, hi = band[0] * ref_rate, band[1] * ref_rate
+    if alerts > n * hi and poisson.sf(alerts - 1, n * hi) < p:
+        return f"alert rate {alerts / n:.4f} above {hi:.4f} ({alerts} alerts in {n} payments)"
+    if alerts < n * lo and poisson.cdf(alerts, n * lo) < p:
+        return f"alert rate {alerts / n:.4f} below {lo:.4f} ({alerts} alerts in {n} payments)"
+    return None
+
+
 @dataclass
 class Verdict:
     status: str  # "ok", "breach" or "insufficient"
@@ -154,9 +169,9 @@ def evaluate_canary(decisions: pd.DataFrame, ref: mon.Reference, g: Guards | Non
         breaches.append(f"error rate {err:.4f} above {g.max_error_rate}")
     if p99 > max(g.max_latency_ratio * champ_p99, g.latency_floor_ms):
         breaches.append(f"p99 scoring time {p99:.1f} ms against champion {champ_p99:.1f} ms")
-    lo, hi = (r * ref.alert_rate for r in g.alert_rate_band)
-    if not lo <= rate <= hi:
-        breaches.append(f"alert rate {rate:.4f} outside {lo:.4f} to {hi:.4f}")
+    rate_issue = alert_rate_breach(int(can["alert"].sum()), len(can), ref.alert_rate, g.alert_rate_band)
+    if rate_issue:
+        breaches.append(rate_issue)
     if spsi > g.max_score_psi:
         breaches.append(f"score PSI {spsi:.2f} above {g.max_score_psi}")
     stats = {"n_canary": float(len(can)), "error_rate": err, "alert_rate": rate, "p99_ms": p99,

@@ -86,6 +86,14 @@ def test_guards_pass_a_healthy_canary() -> None:
     assert v.status == "ok", v.breaches
 
 
+def test_few_alerts_in_a_small_canary_are_not_a_breach() -> None:
+    # 700 payments at a 0.3% reference rate: about 2 alerts expected, 0 or 5 are ordinary chance
+    assert R.alert_rate_breach(0, 700, 0.003, (0.4, 2.5)) is None
+    assert R.alert_rate_breach(5, 700, 0.003, (0.4, 2.5)) is None
+    assert R.alert_rate_breach(700, 700, 0.003, (0.4, 2.5)) is not None  # alerting on everything is never chance
+    assert R.alert_rate_breach(0, 20000, 0.003, (0.4, 2.5)) is not None  # silence over many payments is a signal
+
+
 def test_guards_need_enough_payments() -> None:
     assert R.evaluate_canary(cohort_frame(100, 0.01), REF).status == "insufficient"
 
