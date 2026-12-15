@@ -23,7 +23,7 @@ def test_watermark_timeout_is_not_an_empty_topic(monkeypatch):
 
     monkeypatch.setattr("confluent_kafka.Consumer", C)
     with pytest.raises(KafkaException):
-        ingest.topic_end_offset("x:1", "t")
+        ingest.topic_end_offset("x:1", "t", attempts=2, backoff=0)
 
 
 def test_malformed_label_is_skipped(monkeypatch):

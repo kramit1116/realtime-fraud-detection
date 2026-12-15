@@ -11,6 +11,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from confluent_kafka import KafkaError, KafkaException
 
 from fraudrt import db, ingest
 from fraudrt.stream import Topics
@@ -77,3 +78,42 @@ def test_a_replayed_decision_never_overwrites_the_stored_one() -> None:
     row = conn.execute("SELECT score, alert, late, features FROM decisions WHERE payment_id = 7").fetchone()
     assert row is not None and row["score"] == pytest.approx(0.91) and row["alert"] is True and row["late"] is False
     assert json.dumps(row["features"], sort_keys=True) == json.dumps(original["features"], sort_keys=True)
+
+
+class _FakeConsumer:
+    def __init__(self, *outcomes: Any) -> None:
+        self.outcomes = list(outcomes)
+        self.calls = 0
+        self.closed = False
+
+    def get_watermark_offsets(self, tp: Any, timeout: float = 0) -> tuple[int, int]:
+        self.calls += 1
+        out = self.outcomes.pop(0)
+        if isinstance(out, tuple):
+            return 0, out[0]  # (end offset,)
+        raise KafkaException(KafkaError(out))
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_a_leader_that_is_not_elected_yet_is_retried() -> None:
+    fake = _FakeConsumer(KafkaError.NOT_LEADER_FOR_PARTITION, KafkaError.LEADER_NOT_AVAILABLE, (42,))
+    got = ingest.topic_end_offset("x", "t", backoff=0, consumer_factory=lambda: fake)
+    assert got == 42 and fake.calls == 3 and fake.closed
+
+
+def test_a_lasting_error_is_raised_not_read_as_an_empty_topic() -> None:
+    fake = _FakeConsumer(*[KafkaError._TIMED_OUT] * 3)
+    with pytest.raises(KafkaException):
+        ingest.topic_end_offset("x", "t", attempts=3, backoff=0, consumer_factory=lambda: fake)
+    assert fake.calls == 3 and fake.closed
+
+
+def test_an_unknown_topic_is_zero_and_other_errors_are_not_retried() -> None:
+    unknown = _FakeConsumer(KafkaError.UNKNOWN_TOPIC_OR_PART)
+    assert ingest.topic_end_offset("x", "t", consumer_factory=lambda: unknown) == 0
+    fake = _FakeConsumer(KafkaError._FATAL, (5,))
+    with pytest.raises(KafkaException):
+        ingest.topic_end_offset("x", "t", backoff=0, consumer_factory=lambda: fake)
+    assert fake.calls == 1

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import time
 from typing import Any
 
 from confluent_kafka import Producer
@@ -35,18 +36,40 @@ def ensure_topics(broker: str, topics: Topics, partitions: int = 1) -> None:
         fut.result()
 
 
-def topic_end_offset(broker: str, topic: str) -> int:
-    """Number of records ever written to the (single-partition) topic, 0 when it does not exist yet."""
+_RETRIABLE = ("NOT_LEADER_FOR_PARTITION", "LEADER_NOT_AVAILABLE", "_TIMED_OUT", "_TRANSPORT", "REQUEST_TIMED_OUT")
+
+
+def _is_retriable(err: Any) -> bool:
+    return any(str(getattr(err, "name", lambda: "")()) == name for name in _RETRIABLE)
+
+
+def topic_end_offset(
+    broker: str, topic: str, *, attempts: int = 8, backoff: float = 0.5, consumer_factory: Any = None
+) -> int:
+    """Number of records ever written to the (single-partition) topic, 0 when it does not exist yet.
+
+    Right after a topic is created the broker may answer `NOT_LEADER_FOR_PARTITION` until a leader is elected; that is
+    retried with a short backoff. Any other error, or a retriable one that lasts, is raised: a timeout must not look
+    like an empty topic, because the whole log would be published a second time.
+    """
     from confluent_kafka import Consumer, KafkaError, KafkaException, TopicPartition
 
-    c = Consumer({"bootstrap.servers": broker, "group.id": "fraud-ingest-probe", "enable.auto.commit": False})
+    make = consumer_factory or (
+        lambda: Consumer({"bootstrap.servers": broker, "group.id": "fraud-ingest-probe", "enable.auto.commit": False})
+    )
+    c = make()
     try:
-        return int(c.get_watermark_offsets(TopicPartition(topic, 0), timeout=10)[1])
-    except KafkaException as e:
-        err = e.args[0] if e.args else None
-        if err is not None and err.code() == KafkaError.UNKNOWN_TOPIC_OR_PART:
-            return 0  # the topic does not exist yet
-        raise  # a timeout must not look like an empty topic: it would republish the whole log
+        for attempt in range(attempts):
+            try:
+                return int(c.get_watermark_offsets(TopicPartition(topic, 0), timeout=10)[1])
+            except KafkaException as e:
+                err = e.args[0] if e.args else None
+                if err is not None and err.code() == KafkaError.UNKNOWN_TOPIC_OR_PART:
+                    return 0  # the topic does not exist yet
+                if err is None or not _is_retriable(err) or attempt == attempts - 1:
+                    raise
+                time.sleep(backoff * (attempt + 1))
+        raise AssertionError("unreachable")  # pragma: no cover
     finally:
         c.close()
 
