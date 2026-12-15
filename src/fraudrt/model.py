@@ -120,6 +120,8 @@ def reason_text(name: str, value: float | None, median: float | None) -> str:
     high, low = REASONS[name]
     if value is None or value != value:  # missing value: say what the model did, without a direction
         return high if high == low else f"{high.split(' (')[0]} (value missing)"
+    if median is not None and value == median and high != low:  # at the median there is no direction to claim
+        return high.split(" (")[0] + _value_text(name, value) + " (typical)"
     below = median is not None and value < median
     text = low if below else high
     return text + _value_text(name, value)
