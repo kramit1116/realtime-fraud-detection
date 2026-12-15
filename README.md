@@ -52,6 +52,8 @@ and database `fraud`; tests that need them skip when they are absent):
 make install     # pip install -e '.[dev]'
 make check       # ruff, mypy (strict), pytest
 make scenario    # the drift, retrain and rollback run below (about a minute, no Kafka needed)
+make train       # model against the rules baseline -> results/train_baseline.json (no Kafka)
+make bench       # scoring and stream benchmarks -> results/bench_*.json (the stream one needs Kafka up)
 ```
 
 ## Architecture
