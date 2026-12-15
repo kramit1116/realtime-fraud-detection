@@ -29,3 +29,7 @@
 - ghcr.io is blocked in the session, so the MLflow image cannot be pulled here; the MLflow flags were checked with a
   local `mlflow server`, the compose file is verified on `claude/ci`.
 - Throughput numbers vary by about 10% between runs on a shared 4 vCPU machine.
+
+## Measure stage (2026-12-15)
+- No Kaggle or paid evaluation is pending: every README number comes from `results/` (bench, scenario, baseline), none says pending.
+- Review notes 10 to 12 fixed with tests (`tests/test_review_notes.py`). 109 passed, 21 skipped; ruff and mypy clean.
