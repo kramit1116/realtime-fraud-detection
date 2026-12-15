@@ -37,13 +37,16 @@ def ensure_topics(broker: str, topics: Topics, partitions: int = 1) -> None:
 
 def topic_end_offset(broker: str, topic: str) -> int:
     """Number of records ever written to the (single-partition) topic, 0 when it does not exist yet."""
-    from confluent_kafka import Consumer, TopicPartition
+    from confluent_kafka import Consumer, KafkaError, KafkaException, TopicPartition
 
     c = Consumer({"bootstrap.servers": broker, "group.id": "fraud-ingest-probe", "enable.auto.commit": False})
     try:
         return int(c.get_watermark_offsets(TopicPartition(topic, 0), timeout=10)[1])
-    except Exception:
-        return 0
+    except KafkaException as e:
+        err = e.args[0] if e.args else None
+        if err is not None and err.code() == KafkaError.UNKNOWN_TOPIC_OR_PART:
+            return 0  # the topic does not exist yet
+        raise  # a timeout must not look like an empty topic: it would republish the whole log
     finally:
         c.close()
 
