@@ -86,7 +86,10 @@ def drain_labels(consumer: Consumer, conn: Any, batch_size: int = 2000, max_wait
         seen += 1
         rec = _parse(m)
         if rec is not None and rec.get("kind") == "label":
-            reports.append((int(rec["payment_id"]), float(rec["report_time"])))
+            try:
+                reports.append((int(rec["payment_id"]), float(rec["report_time"])))
+            except (KeyError, TypeError, ValueError):
+                log.warning("skipping malformed label report")
     if not seen:
         return 0
     if reports:
