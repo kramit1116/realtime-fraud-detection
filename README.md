@@ -43,7 +43,7 @@ docker compose up --build        # Kafka, Postgres, MLflow, trainer, simulator, 
 | Processor metrics, monitor report | http://localhost:9101/metrics, http://localhost:9102/report |
 
 The trainer builds the first model (about a minute), then the simulator publishes 60 simulated days as fast as the
-processor can take them. CI builds and starts this stack on the `claude/ci` branch and checks every service; the run of 2026-12-14 (id 49400453371) passed, in about 7 minutes.
+processor can take them. CI builds and starts this stack and checks every service; [a run on main](https://github.com/kramit1116/realtime-fraud-detection/actions/runs/49738117665) is green.
 
 Without Docker, for development (needs Python 3.11+, a Kafka broker on `localhost:9092` and Postgres with user, password
 and database `fraud`; tests that need them skip when they are absent):
@@ -188,7 +188,7 @@ rollback, and the full scenario on a smaller world (`tests/test_monitoring*.py`,
   trusted network only.
 - Reasons in the UI come from the largest positive contributions of the model and are worded by whether the value is
   above or below the training median, with the value shown. They explain the model, not the fraud.
-- The compose stack was run by CI, not by hand on a laptop, and its smoke check looks for stored decisions, alerts and healthy services, not for correct values.
+- The compose stack is verified by CI ([run](https://github.com/kramit1116/realtime-fraud-detection/actions/runs/49738117665)), and its smoke check looks for stored decisions, alerts and healthy services, not for correct values.
 
 ## Layout
 
