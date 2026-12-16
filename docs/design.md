@@ -185,7 +185,7 @@ out. Sharding it needs an ordered merge, which is out of scope and said so in th
 | A synthetic world is easy to learn | unrealistic high scores | label noise, unreported fraud and overlap between fraud and normal behaviour are parameters; README states plainly that results are on synthetic data and do not transfer |
 | Offline replay differs from the stream in an edge case (ties, late events, restarts, merchant join) | training/serving skew | equality test on a large stream with lots of late events; property tests on window code |
 | Exactly-once misconfigured | duplicates | crash test (3.4) in CI |
-| Kafka in compose is heavy for CI | slow CI | small single-node broker, short streams in CI; full load test only in the session |
+| Kafka in compose is heavy for CI | slow CI | small single-node broker, short streams in CI; full load test run separately |
 | Quix Streams API changes between versions | broken build | pin the version; check the official docs at build time |
 | Label leakage via merchant chargeback rate | inflated scores | that feature uses only labels whose report time is before the payment's arrival; tested |
 | Throughput limited by Python | lower numbers than JVM systems | report the measured numbers honestly; partitions and processes scale it; explain in the README |
@@ -202,7 +202,7 @@ out. Sharding it needs an ordered merge, which is out of scope and said so in th
 | M5 | Analyst UI and feedback | Playwright: open queue, open alert, mark fraud, label appears; layout checked at 390/820/1440 px and keyboard only |
 | M6 | Monitoring: drift, matured-label metrics, Prometheus metrics, Grafana dashboard, health endpoints, JSON logs | tests on a shifted and an unshifted stream; dashboard provisioned from files |
 | M7 | Retraining trigger, shadow, canary, auto rollback, scenario run | `make scenario` finishes and its saved timeline shows detection, retrain, promotion and an automatic rollback of the broken model |
-| M8 | Latency and throughput benchmarks, README with screenshot and diagram, CI | every README number traceable to a `results/` file; CI green on `claude/ci` in under 10 minutes |
+| M8 | Latency and throughput benchmarks, README with screenshot and diagram, CI | every README number traceable to a `results/` file; CI green on main in under 10 minutes |
 
 ## 8. Interview angles the design must support
 
@@ -211,7 +211,7 @@ where it stops (external sinks need idempotence); why labels mature and how that
 calibration matters for a cost threshold; why rollback uses guards and not labels; what the merchant
 repartition costs; what results on synthetic data can and cannot show.
 
-## 9. Open questions (decided during the build, recorded here)
+## 9. Open questions
 
 - Whether a public dataset with a usable licence is added as a second table (M3).
 - Exact grace period and window sizes after the first equality and latency runs (M4).
