@@ -1,5 +1,7 @@
 # fraudrt: real-time card fraud scoring that keeps working as fraud changes
 
+[![CI](https://github.com/kramit1116/realtime-fraud-detection/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kramit1116/realtime-fraud-detection/actions/workflows/ci.yml)
+
 A small, complete version of a card-fraud system: a stream of payments, features computed in the stream, a model
 that scores each payment, an analyst queue, and the monitoring, retraining and release loop around the model.
 
