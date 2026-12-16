@@ -1,8 +1,8 @@
 name: ci
-# Not on every push: the private repos share a monthly Actions budget. Push to claude/ci to run it.
 on:
   push:
-    branches: [main, claude/ci]
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
 
