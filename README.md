@@ -111,11 +111,11 @@ least the 5 USD review cost; `evaluation.expected_cost_alerts`) gives, on the sa
 
 Under the same budget the amount-aware rule uses fewer alerts and loses a little less, but the intervals overlap, so
 this test does not show a difference. Without a budget the loss is nearly halved, at about twice the alerts of the
-deployed rule, so the saving depends on analyst capacity, which the money metric does not price. I kept the threshold
-rule because it is the one the monitoring, the release guards and the screenshots were built on; switching is a small
+deployed rule, so the saving depends on analyst capacity, which the money metric does not price. The threshold
+rule is kept because it is the one the monitoring, the release guards and the screenshots were built on; switching is a small
 change in `scoring.decide`, and these numbers are the reason to consider it. A cheap alert can also be worth raising
-for card testing (blocking the card protects later, larger payments); the metric above does not count that, and I
-have not measured it.
+for card testing (blocking the card protects later, larger payments); the metric above does not count that, and it
+has not been measured.
 
 ### Throughput and latency (`results/bench_stream_2026-12-14_*.json`)
 
@@ -177,7 +177,7 @@ rollback, and the full scenario on a smaller world (`tests/test_monitoring*.py`,
 
 ## Limitations
 
-- Synthetic data only. Fraud patterns, label delays and noise are parameters I chose; real fraud is harder.
+- Synthetic data only. Fraud patterns, label delays and noise are parameters chosen for the simulator; real fraud is harder.
 - The scenario run replays the release policy offline over cached scores (`scenario.py` explains why). The real-time
   router, the state file it follows and the processor are tested separately, but a promotion made by the release manager
   has not been exercised against a live Kafka run.
